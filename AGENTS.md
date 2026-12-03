@@ -15,7 +15,6 @@ Hace falta, en ambos sistemas:
 | Godot **.NET** (no el común) | 4.7.2 exacto | Editor y motor. El común no corre C#. |
 | .NET SDK | 8 o más nuevo | Compilar el C#. El proyecto apunta a `net8.0`. |
 | Git | cualquiera reciente | Control de versiones |
-| GitHub CLI (`gh`) | opcional | Clonar, PRs, invitar colaboradores |
 
 Antes de instalar, revisá qué ya existe (`godot --version`, `dotnet --list-sdks`,
 `git --version`) y no reinstales lo que ya esté. Pedí permiso antes de usar
@@ -58,9 +57,8 @@ descomprimirlo, por ejemplo en `~/Godot4/`.
 ### Las dos
 
 ```bash
-gh auth login            # la persona inicia sesión; el agente no toca contraseñas ni tokens
-gh repo clone <dueño>/extraction
-cd extraction
+git clone https://github.com/ThaCharly/DMZBenderStyle.git
+cd DMZBenderStyle
 dotnet build             # tiene que dar 0 errores
 ```
 
