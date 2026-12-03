@@ -27,7 +27,6 @@ En PowerShell:
 ```powershell
 winget install --id Git.Git -e
 winget install --id Microsoft.DotNet.SDK.8 -e
-winget install --id GitHub.cli -e
 ```
 
 Godot .NET: bajar `Godot_v4.7.2-stable_mono_win64.zip` de
@@ -48,8 +47,6 @@ sudo apt install git dotnet-sdk-8.0
 ```
 
 (Si la distro ya trae un SDK más nuevo, por ejemplo 10, sirve igual.)
-`gh`: `sudo apt install gh`, o el binario de <https://github.com/cli/cli/releases>
-en `~/.local/bin` (sin sudo).
 
 Godot .NET: bajar `Godot_v4.7.2-stable_mono_linux_x86_64.zip` del mismo link y
 descomprimirlo, por ejemplo en `~/Godot4/`.
