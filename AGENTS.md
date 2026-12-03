@@ -120,7 +120,14 @@ router o usar una VPN tipo Tailscale/ZeroTier/Radmin.
 - `Player.cs` + `player.tscn`: jugador en primera persona.
 - `Bot.cs` + `bot.tscn`: bot PvE (patrulla, ve/oye, persigue, dispara).
 - `LootBox.cs` + `lootbox.tscn`: caja o bolsa; el contenido se replica.
-- `Items.cs`: catálogo de objetos (valor y rareza).
+- `Items.cs`: catálogo de objetos (valor, rareza, tipo; la munición viene en cajas).
+- `Weapons.cs`: stats de las armas (daño, perdigones, cadencia, cargador,
+  recarga, dispersión, retroceso, zoom, alcance). Balance acá.
+- `PlayerWeapons.cs`: armas del jugador. El servidor lleva arma en mano,
+  cargadores, recarga y valida cada disparo (cadencia, balas, dispersión con
+  su propio RNG). El cliente solo pide, aplica retroceso a su mira y muestra.
+  Cabeza (último tramo de la cápsula) x2; el daño baja hasta 50 % entre
+  `FullRange` y el doble.
 - `Hud.cs`: HUD y pantalla de base. Solo muestra.
 - `Net.cs`: ayudas para que el host (servidor y jugador a la vez) use los mismos
   RPC que un cliente: `Net.ToServer`, `Net.ToPeer`, `Net.Sender`.
@@ -153,8 +160,9 @@ router o usar una VPN tipo Tailscale/ZeroTier/Radmin.
 4. ~~Ciclo de partida~~ (entrada, 4 extracciones, reloj de 15 min, perder todo al morir)
 5. ~~Bots PvE~~ (navmesh, vista/oído, persecución, disparo con dispersión)
 6. ~~Stash persistente~~ (JSON por nombre en el servidor; entrás con hasta 2 botiquines)
-7. Arte, sonido, armas y munición (hoy: cápsulas, cajas grises, rifle infinito)
-8. Modo zombies (hordas; lo pesado en C#/GDExtension si hace falta)
+7. ~~Armas y munición~~ (5 armas, 4 municiones, recarga, apuntar, cabeza x2)
+8. Arte y sonido (hoy: cápsulas, cajas grises, sin sonido)
+9. Modo zombies (hordas; lo pesado en C#/GDExtension si hace falta)
 
 ## 5. Reglas de trabajo
 

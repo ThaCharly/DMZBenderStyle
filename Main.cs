@@ -112,7 +112,9 @@ public partial class Main : Node
         {
             ["forward"] = Key.W, ["back"] = Key.S, ["left"] = Key.A, ["right"] = Key.D,
             ["jump"] = Key.Space, ["sprint"] = Key.Shift,
-            ["interact"] = Key.E, ["medkit"] = Key.H, ["inventory"] = Key.Tab,
+            ["interact"] = Key.E, ["medkit"] = Key.H, ["inventory"] = Key.Tab, ["reload"] = Key.R,
+            ["weapon_1"] = Key.Key1, ["weapon_2"] = Key.Key2, ["weapon_3"] = Key.Key3,
+            ["weapon_4"] = Key.Key4, ["weapon_5"] = Key.Key5,
         };
         foreach (var (action, key) in keys)
         {
@@ -120,10 +122,16 @@ public partial class Main : Node
             InputMap.AddAction(action);
             InputMap.ActionAddEvent(action, new InputEventKey { PhysicalKeycode = key });
         }
-        if (!InputMap.HasAction("shoot"))
+        var buttons = new System.Collections.Generic.Dictionary<string, MouseButton>
         {
-            InputMap.AddAction("shoot");
-            InputMap.ActionAddEvent("shoot", new InputEventMouseButton { ButtonIndex = MouseButton.Left });
+            ["shoot"] = MouseButton.Left, ["aim"] = MouseButton.Right,
+            ["weapon_next"] = MouseButton.WheelDown, ["weapon_prev"] = MouseButton.WheelUp,
+        };
+        foreach (var (action, button) in buttons)
+        {
+            if (InputMap.HasAction(action)) continue;
+            InputMap.AddAction(action);
+            InputMap.ActionAddEvent(action, new InputEventMouseButton { ButtonIndex = button });
         }
     }
 

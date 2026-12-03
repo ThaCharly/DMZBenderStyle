@@ -14,7 +14,8 @@ public partial class Raid : Node
 {
     public static Raid I { get; private set; }
 
-    public const int Capacity = 12;
+    public const int Capacity = 16;
+    public const int AmmoBoxesIn = 3;   // cajas de munición que se llevan por arma
     public const int MedkitsIn = 2;
     public const double RaidSeconds = 15 * 60;
     public const float ExtractSeconds = 6f;
@@ -84,14 +85,44 @@ public partial class Raid : Node
     void SendLobby(long id, string result)
     {
         var prof = _profiles[id];
-        Net.ToPeer(this, id, MethodName.ShowLobby, prof.Name, result, prof.Stash.ToArray());
+        var preview = TakeLoadout(new List<string>(prof.Stash));
+        Net.ToPeer(this, id, MethodName.ShowLobby, prof.Name, result, prof.Stash.ToArray(), preview.ToArray());
+    }
+
+    /// Lo que un jugador lleva al entrar, sacado del stash (que se modifica):
+    /// la mejor arma principal y una pistola, con hasta 3 cajas de munición de
+    /// cada una, y hasta 2 botiquines. Sin armas en el stash: pistola y 2 cajas
+    /// de 9 mm de regalo, para no quedarse nunca sin poder jugar.
+    static List<string> TakeLoadout(List<string> stash)
+    {
+        var kit = new List<string>();
+        var weapons = stash.Where(Weapons.IsWeapon).Distinct().ToList();
+        var primary = weapons.Where(w => Weapons.Get(w).Slot == 1).OrderByDescending(w => Items.Get(w).Value).FirstOrDefault();
+        var pistol = weapons.FirstOrDefault(w => Weapons.Get(w).Slot == 2);
+        if (primary == null && pistol == null)
+        {
+            kit.Add(Weapons.Starter);
+            kit.Add(Weapons.Get(Weapons.Starter).Ammo);
+            kit.Add(Weapons.Get(Weapons.Starter).Ammo);
+        }
+        var ammoTaken = new Dictionary<string, int>();
+        foreach (var w in new[] { primary, pistol })
+        {
+            if (w == null || !stash.Remove(w)) continue;
+            kit.Add(w);
+            var ammo = Weapons.Get(w).Ammo;
+            int already = ammoTaken.GetValueOrDefault(ammo);
+            for (int i = already; i < AmmoBoxesIn && stash.Remove(ammo); i++) { kit.Add(ammo); ammoTaken[ammo] = i + 1; }
+        }
+        for (int i = 0; i < MedkitsIn && stash.Remove(Items.Medkit); i++) kit.Add(Items.Medkit);
+        return kit;
     }
 
     [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
-    void ShowLobby(string name, string result, string[] stash)
+    void ShowLobby(string name, string result, string[] stash, string[] loadout)
     {
         GD.Print($"[base] {result}");
-        Hud.I.ShowLobby(name, result, stash);
+        Hud.I.ShowLobby(name, result, stash, loadout);
         if (TestBot) GetTree().CreateTimer(1.0).Timeout += RequestDeployFromUi;
     }
 
@@ -105,9 +136,7 @@ public partial class Raid : Node
         if (!_profiles.TryGetValue(id, out var prof) || prof.Player != null) return;
         if (!_worldReady) { SendLobby(id, "El mapa todavía se está preparando, probá de nuevo en un segundo."); return; }
 
-        // Botiquines que salen del stash.
-        var start = new List<string>();
-        for (int i = 0; i < MedkitsIn && prof.Stash.Remove(Items.Medkit); i++) start.Add(Items.Medkit);
+        var start = TakeLoadout(prof.Stash);
         SaveStash(prof);
 
         var p = PlayerScene.Instantiate<Player>();
@@ -316,8 +345,11 @@ public partial class Raid : Node
         Net.ToPeer(this, id, MethodName.Notice, msg);
     }
 
-    public void SendInventory(Player p) =>
+    public void SendInventory(Player p)
+    {
         Net.ToPeer(this, p.Name.ToString().ToInt(), MethodName.InventoryRpc, p.Inventory.ToArray());
+        p.OnInventoryChanged();
+    }
 
     [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
     void InventoryRpc(string[] items) => Hud.I.SetInventory(items, Capacity);
@@ -329,9 +361,10 @@ public partial class Raid : Node
     // Disparos (los usan jugadores y bots)
     // =====================================================================
 
-    public void FireRay(CollisionObject3D shooter, Vector3 from, Vector3 dir, int damage, long shooterPeer, string shooterName)
+    public void FireRay(CollisionObject3D shooter, Vector3 from, Vector3 dir, int damage, long shooterPeer, string shooterName, WeaponDef weapon = null)
     {
-        var to = from + dir * 120f;
+        float range = weapon == null ? 120f : weapon.FullRange * 3;
+        var to = from + dir * range;
         var q = PhysicsRayQueryParameters3D.Create(from, to);
         q.Exclude = new Godot.Collections.Array<Rid> { shooter.GetRid() };
         var hit = shooter.GetWorld3D().DirectSpaceState.IntersectRay(q);
@@ -339,17 +372,20 @@ public partial class Raid : Node
         if (hit.Count > 0)
         {
             end = hit["position"].AsVector3();
-            if (hit["collider"].As<GodotObject>() is IDamageable target)
+            if (hit["collider"].As<GodotObject>() is IDamageable target and Node3D body)
             {
-                target.TakeDamage(damage, shooterPeer, shooterName);
-                if (shooterPeer != 0) Net.ToPeer(this, shooterPeer, MethodName.HitConfirm);
+                // Cabeza: el último tramo de la cápsula (1.45 m a 1.8 m) vale doble.
+                bool head = end.Y - body.GlobalPosition.Y > 1.45f;
+                float mult = (head ? 2f : 1f) * (weapon == null ? 1f : Weapons.Falloff(weapon, from.DistanceTo(end)));
+                target.TakeDamage(Mathf.RoundToInt(damage * mult), shooterPeer, shooterName);
+                if (shooterPeer != 0) Net.ToPeer(this, shooterPeer, MethodName.HitConfirm, head);
             }
         }
         Rpc(MethodName.ShotFx, from, end, shooterPeer != 0);
     }
 
     [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
-    void HitConfirm() => Hud.I.ShowHit();
+    void HitConfirm(bool head) => Hud.I.ShowHit(head);
 
     [Rpc(MultiplayerApi.RpcMode.Authority, CallLocal = true, TransferMode = MultiplayerPeer.TransferModeEnum.Unreliable)]
     void ShotFx(Vector3 from, Vector3 to, bool byPlayer)
@@ -452,7 +488,7 @@ public partial class Raid : Node
     static List<string> LoadStash(string name)
     {
         var path = StashPath(name);
-        if (!FileAccess.FileExists(path)) return new List<string> { Items.Medkit, Items.Medkit };
+        if (!FileAccess.FileExists(path)) return new List<string> { Items.Medkit, Items.Medkit, "mun_9mm" };
         var data = Json.ParseString(FileAccess.GetFileAsString(path));
         var list = new List<string>();
         if (data.VariantType == Variant.Type.Dictionary && data.AsGodotDictionary().TryGetValue("items", out var items))

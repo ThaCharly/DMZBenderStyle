@@ -3,9 +3,12 @@ using Godot;
 
 namespace Extraction;
 
-public record ItemDef(string Id, string Name, int Value, int Weight, Color Color);
+public enum ItemKind { Loot, Medkit, Weapon, Ammo }
 
-/// Catálogo de objetos. Weight = probabilidad relativa de aparecer en una caja.
+/// Rounds = balas por caja (solo munición). Weight = probabilidad relativa en el loot.
+public record ItemDef(string Id, string Name, int Value, int Weight, Color Color, ItemKind Kind = ItemKind.Loot, int Rounds = 0);
+
+/// Catálogo de objetos. Las armas tienen además sus stats en Weapons.
 public static class Items
 {
     public const string Medkit = "botiquin";
@@ -13,13 +16,24 @@ public static class Items
 
     public static readonly ItemDef[] List =
     {
-        new("chatarra",   "Chatarra",          50,  40, new Color(0.55f, 0.5f, 0.45f)),
-        new("cables",     "Cables",           120,  25, new Color(0.8f, 0.45f, 0.2f)),
-        new(Medkit,       "Botiquín",         250,  12, new Color(0.9f, 0.2f, 0.2f)),
-        new("bateria",    "Batería",          300,  12, new Color(0.3f, 0.7f, 0.3f)),
-        new("placa",      "Placa de circuito", 800,  6, new Color(0.2f, 0.6f, 0.4f)),
-        new("disco",      "Disco duro",       1500,  4, new Color(0.3f, 0.3f, 0.8f)),
-        new("lingote",    "Lingote de oro",   5000,  1, new Color(1f, 0.8f, 0.2f)),
+        new("chatarra",   "Chatarra",            50, 34, new Color(0.55f, 0.5f, 0.45f)),
+        new("cables",     "Cables",             120, 22, new Color(0.8f, 0.45f, 0.2f)),
+        new(Medkit,       "Botiquín",           250, 10, new Color(0.9f, 0.2f, 0.2f), ItemKind.Medkit),
+        new("bateria",    "Batería",            300, 10, new Color(0.3f, 0.7f, 0.3f)),
+        new("placa",      "Placa de circuito",  800,  5, new Color(0.2f, 0.6f, 0.4f)),
+        new("disco",      "Disco duro",        1500,  3, new Color(0.3f, 0.3f, 0.8f)),
+        new("lingote",    "Lingote de oro",    5000,  1, new Color(1f, 0.8f, 0.2f)),
+
+        new("mun_9mm",    "Munición 9 mm",       60, 14, new Color(0.8f, 0.7f, 0.3f), ItemKind.Ammo, 30),
+        new("mun_556",    "Munición 5.56",      120,  8, new Color(0.8f, 0.7f, 0.3f), ItemKind.Ammo, 30),
+        new("mun_12",     "Cartuchos cal. 12",   90,  7, new Color(0.8f, 0.3f, 0.2f), ItemKind.Ammo, 12),
+        new("mun_762",    "Munición 7.62",      200,  4, new Color(0.8f, 0.7f, 0.3f), ItemKind.Ammo, 20),
+
+        new("pistola",    "Pistola",            200,  5, new Color(0.2f, 0.2f, 0.22f), ItemKind.Weapon),
+        new("subfusil",   "Subfusil",           700,  3, new Color(0.25f, 0.25f, 0.2f), ItemKind.Weapon),
+        new("escopeta",   "Escopeta",           650,  3, new Color(0.35f, 0.25f, 0.15f), ItemKind.Weapon),
+        new("rifle",      "Rifle de asalto",   1400,  2, new Color(0.2f, 0.25f, 0.2f), ItemKind.Weapon),
+        new("tirador",    "Rifle de tirador",  2200,  1, new Color(0.3f, 0.3f, 0.25f), ItemKind.Weapon),
     };
 
     static readonly Dictionary<string, ItemDef> ById = new();
@@ -51,7 +65,7 @@ public static class Items
         return v;
     }
 
-    /// "3× Chatarra" en orden de valor, para listas en pantalla.
+    /// "3× Chatarra (150)" en orden de valor, para listas en pantalla.
     public static List<string> Summary(IEnumerable<string> ids)
     {
         var count = new Dictionary<string, int>();
@@ -62,7 +76,8 @@ public static class Items
         foreach (var k in keys)
         {
             var d = Get(k);
-            lines.Add($"{count[k]}× {d.Name}  ({Fmt(d.Value * count[k])})");
+            string extra = d.Kind == ItemKind.Ammo ? $" ×{d.Rounds}" : "";
+            lines.Add($"{count[k]}× {d.Name}{extra}  ({Fmt(d.Value * count[k])})");
         }
         return lines;
     }

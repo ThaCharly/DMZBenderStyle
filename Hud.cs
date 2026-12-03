@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 
 namespace Extraction;
@@ -9,7 +10,8 @@ public partial class Hud : CanvasLayer
 {
     public static Hud I { get; private set; }
 
-    Label _health, _clock, _prompt, _center, _invTitle;
+    Label _health, _clock, _prompt, _center, _invTitle, _weapon, _loadout;
+    Control _scope;
     VBoxContainer _invList, _feed;
     PanelContainer _invPanel;
     Control _lobby;
@@ -33,6 +35,18 @@ public partial class Hud : CanvasLayer
         root.MouseFilter = Control.MouseFilterEnum.Ignore;
         AddChild(root);
 
+        // Mira telescópica: bordes negros con un círculo libre al centro.
+        _scope = new TextureRect
+        {
+            Texture = ScopeTexture(),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Visible = false,
+        };
+        _scope.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        root.AddChild(_scope);
+
         _damageFlash = new ColorRect { Color = new Color(0.8f, 0, 0, 0), MouseFilter = Control.MouseFilterEnum.Ignore };
         _damageFlash.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         root.AddChild(_damageFlash);
@@ -45,6 +59,8 @@ public partial class Hud : CanvasLayer
         cross.AddThemeFontSizeOverride("font_size", 20);
 
         _health = Corner(root, new Vector2(16, -48), Control.LayoutPreset.BottomLeft, 26);
+        _weapon = Corner(root, new Vector2(-16, -84), Control.LayoutPreset.BottomRight, 24);
+        _weapon.HorizontalAlignment = HorizontalAlignment.Right;
         _clock = Corner(root, new Vector2(-16, 16), Control.LayoutPreset.TopRight, 22);
         _clock.HorizontalAlignment = HorizontalAlignment.Right;
         _prompt = Centered(root, "", 0, 60);
@@ -63,7 +79,7 @@ public partial class Hud : CanvasLayer
         invBox.AddChild(_invTitle);
         _invList = new VBoxContainer();
         invBox.AddChild(_invList);
-        invBox.AddChild(new Label { Text = "H: usar botiquín   Tab: cerrar", Modulate = new Color(1, 1, 1, 0.6f) });
+        invBox.AddChild(new Label { Text = "H: botiquín   R: recargar   1-5 / rueda: arma   Tab: cerrar", Modulate = new Color(1, 1, 1, 0.6f) });
         root.AddChild(_invPanel);
         SetInventory(System.Array.Empty<string>(), Raid.Capacity);
 
@@ -87,7 +103,8 @@ public partial class Hud : CanvasLayer
     {
         var l = new Label { MouseFilter = Control.MouseFilterEnum.Ignore };
         l.SetAnchorsPreset(preset);
-        l.GrowHorizontal = preset == Control.LayoutPreset.TopRight ? Control.GrowDirection.Begin : Control.GrowDirection.End;
+        bool right = preset is Control.LayoutPreset.TopRight or Control.LayoutPreset.BottomRight;
+        l.GrowHorizontal = right ? Control.GrowDirection.Begin : Control.GrowDirection.End;
         l.Position += offset;
         l.AddThemeFontSizeOverride("font_size", size);
         root.AddChild(l);
@@ -119,9 +136,11 @@ public partial class Hud : CanvasLayer
         _stashList = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         scroll.AddChild(_stashList);
         box.AddChild(scroll);
+        _loadout = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
+        box.AddChild(_loadout);
         box.AddChild(new Label
         {
-            Text = $"Entrás con hasta {Raid.MedkitsIn} botiquines del stash. Si morís, perdés lo que llevás.",
+            Text = "Si morís, perdés todo lo que llevás.",
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
             Modulate = new Color(1, 1, 1, 0.65f),
         });
@@ -132,8 +151,9 @@ public partial class Hud : CanvasLayer
 
     // ---------- llamado por Raid/Player ----------
 
-    public void ShowLobby(string name, string result, string[] stash)
+    public void ShowLobby(string name, string result, string[] stash, string[] loadout)
     {
+        _loadout.Text = "Vas a entrar con: " + string.Join(", ", Items.Summary(loadout).Select(l => l[..l.LastIndexOf("  (")]));
         SetInRaid(false);
         _lobby.Visible = true;
         Input.MouseMode = Input.MouseModeEnum.Visible;
@@ -155,7 +175,7 @@ public partial class Hud : CanvasLayer
 
     void SetInRaid(bool inRaid)
     {
-        foreach (var c in new Control[] { _health, _clock, _prompt, _center })
+        foreach (var c in new Control[] { _health, _clock, _prompt, _center, _weapon })
             c.Visible = inRaid;
         if (!inRaid) _invPanel.Visible = false;
     }
@@ -192,7 +212,36 @@ public partial class Hud : CanvasLayer
 
     public void SetPrompt(string text) => _prompt.Text = text;
 
-    public void ShowHit() => _hitUntil = Net.Now + 0.15;
+    public void ShowHit(bool head)
+    {
+        _hitUntil = Net.Now + (head ? 0.3 : 0.15);
+        _hitMarker.Modulate = head ? new Color(1, 0.85f, 0.2f) : Colors.White;
+    }
+
+    public void SetWeapon(string name, int mag, int magSize, int reserve, float reloading, bool scoped)
+    {
+        _scope.Visible = scoped;
+        if (name == null) { _weapon.Text = "Sin arma"; return; }
+        string ammo = reloading > 0 ? $"recargando {reloading:0.0}" : $"{mag} / {reserve}";
+        _weapon.Text = $"{name}\n{ammo}";
+        _weapon.Modulate = reloading <= 0 && mag == 0 ? new Color(1, 0.35f, 0.35f)
+                         : reloading <= 0 && mag <= magSize / 4 ? new Color(1, 0.8f, 0.3f) : Colors.White;
+    }
+
+    static ImageTexture ScopeTexture()
+    {
+        const int n = 256;
+        var img = Image.CreateEmpty(n, n, false, Image.Format.Rgba8);
+        for (int y = 0; y < n; y++)
+        for (int x = 0; x < n; x++)
+        {
+            float dx = x - n / 2f, dy = y - n / 2f, r = Mathf.Sqrt(dx * dx + dy * dy) / (n / 2f);
+            bool line = (Mathf.Abs(dx) < 0.6f || Mathf.Abs(dy) < 0.6f) && r < 0.9f;
+            float a = r < 0.9f ? (line ? 0.85f : 0) : r < 0.93f ? 1 : 1;
+            img.SetPixel(x, y, new Color(0, 0, 0, a));
+        }
+        return ImageTexture.CreateFromImage(img);
+    }
 
     public void AddMessage(string text)
     {
