@@ -20,8 +20,6 @@ namespace Extraction;
 public partial class Player : CharacterBody3D, IDamageable
 {
     const float Walk = 5f, SprintSpeed = 8f, JumpSpeed = 4.8f, Sens = 0.0025f;
-    const int Damage = 25;
-    const double FireInterval = 0.11;   // ~545 disparos por minuto
     const float InteractRange = 3f;
     const int MaxResend = 8;        // entradas sin confirmar que van en cada paquete
     const int MaxServerQueue = 30;  // tope de entradas pendientes en el servidor
@@ -39,9 +37,6 @@ public partial class Player : CharacterBody3D, IDamageable
     // Solo servidor
     public readonly List<string> Inventory = new();
     public bool Dead;
-    double _nextShotServer;
-    // Solo dueño
-    double _nextShotClient;
 
     public Vector3 EyePosition => _head.GlobalPosition;
 
@@ -100,9 +95,11 @@ public partial class Player : CharacterBody3D, IDamageable
         {
             GetNode<MeshInstance3D>("Body").Visible = false;
             Input.MouseMode = Input.MouseModeEnum.Captured;
+            BuildViewmodel();
         }
         else
         {
+            BuildRemoteGun();
             AddChild(new Label3D
             {
                 Text = DisplayName,
@@ -129,6 +126,7 @@ public partial class Player : CharacterBody3D, IDamageable
             Net.ToServer(this, MethodName.UseMedkit);
         else if (e.IsActionPressed("inventory"))
             Hud.I.ToggleInventory();
+        else HandleWeaponInput(e);
     }
 
     public override void _Process(double delta)
@@ -140,12 +138,14 @@ public partial class Player : CharacterBody3D, IDamageable
             _head.Rotation = _head.Rotation with { X = _pitch };
             Hud.I.SetHealth(Health);
             Hud.I.SetPrompt(LookPrompt());
+            ClientWeaponProcess((float)delta);
             _visualOffset *= Mathf.Exp(-CorrectionSmoothing * (float)delta);
             if (_visualOffset.LengthSquared() > 4f) _visualOffset = Vector3.Zero; // reaparición: sin suavizar
             _head.Position = _headBase + Transform.Basis.Inverse() * _visualOffset;
         }
         else if (!Multiplayer.IsServer())
         {
+            UpdateRemoteGun();
             // Jugadores ajenos: interpolar hacia lo último que mandó el servidor.
             float t = 1f - Mathf.Exp(-RemoteSmoothing * (float)delta);
             if (Position.DistanceTo(NetPosition) > 5f) Position = NetPosition; // teletransporte/reaparición
@@ -160,12 +160,7 @@ public partial class Player : CharacterBody3D, IDamageable
         if (IsMine && !Hud.I.LobbyVisible)
         {
             var frame = ReadInput();
-            bool firing = TestBot ? false : Input.MouseMode == Input.MouseModeEnum.Captured && Input.IsActionPressed("shoot");
-            if (firing && Net.Now >= _nextShotClient)
-            {
-                _nextShotClient = Net.Now + FireInterval;
-                Net.ToServer(this, MethodName.ServerShoot, _yaw, _pitch);
-            }
+            ClientWeaponTick();
             if (Multiplayer.IsServer())
             {
                 // Host: es su propio servidor, no hay nada que predecir.
@@ -183,6 +178,7 @@ public partial class Player : CharacterBody3D, IDamageable
         if (Multiplayer.IsServer() && !IsMine && !Dead) ServerTick();
         if (Multiplayer.IsServer())
         {
+            ServerWeaponTick();
             NetPosition = Position;
             NetYaw = Rotation.Y;
             NetPitch = _head.Rotation.X;
@@ -223,6 +219,7 @@ public partial class Player : CharacterBody3D, IDamageable
             f.Jump = f.Seq % 90 == 0;
             return;
         }
+        _testWantFire = false;
         // Si ve un bot a menos de 25 m, le dispara.
         foreach (var n in GetNode("/root/Main/Bots").GetChildren())
         {
@@ -232,11 +229,7 @@ public partial class Player : CharacterBody3D, IDamageable
             _yaw = Mathf.Atan2(-aim.X, -aim.Z);
             _pitch = Mathf.Atan2(aim.Y, new Vector2(aim.X, aim.Z).Length());
             f.Yaw = _yaw; f.Pitch = _pitch; f.Dir = Vector2.Zero;
-            if (Net.Now >= _nextShotClient)
-            {
-                _nextShotClient = Net.Now + FireInterval * 3;
-                Net.ToServer(this, MethodName.ServerShoot, _yaw, _pitch);
-            }
+            _testWantFire = true;
             return;
         }
         Vector3 goal;
@@ -427,18 +420,6 @@ public partial class Player : CharacterBody3D, IDamageable
     // ---------- disparo e interacción (corren en el servidor) ----------
 
     [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
-    void ServerShoot(float yaw, float pitch)
-    {
-        // Usa la posición del servidor y la mirada del momento del disparo
-        // (la de la cola de entradas puede venir atrasada).
-        if (!Multiplayer.IsServer() || Net.Sender(this) != OwnerId || Dead) return;
-        double now = Net.Now;
-        if (now < _nextShotServer - 0.02) return;   // más rápido que el arma: ignorar
-        _nextShotServer = now + FireInterval;
-        Raid.I.FireRay(this, EyePosition, LookDir(yaw, pitch), Damage, OwnerId, DisplayName);
-    }
-
-    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
     void Interact(float yaw, float pitch)
     {
         if (!Multiplayer.IsServer() || Net.Sender(this) != OwnerId || Dead) return;
@@ -454,7 +435,7 @@ public partial class Player : CharacterBody3D, IDamageable
         Raid.I.SendInventory(this);
     }
 
-    static Vector3 LookDir(float yaw, float pitch)
+    public static Vector3 LookDir(float yaw, float pitch)
     {
         pitch = Mathf.Clamp(pitch, -MaxPitch, MaxPitch);
         return -(new Basis(Vector3.Up, yaw) * new Basis(Vector3.Right, pitch)).Z;
