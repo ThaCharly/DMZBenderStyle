@@ -68,18 +68,31 @@ Desde el editor: F5. Para probar en red, en el editor ir a
 Debug → Customize Run Instances, activar 2 o 3 instancias, F5, y en una ventana
 "Crear partida", en las otras "Unirse" (127.0.0.1).
 
-Por línea de comandos (cambiar `godot` por la ruta al ejecutable .NET):
+Por línea de comandos (cambiar `godot` por la ruta al ejecutable .NET). Los
+argumentos del juego van después de `--`:
+
+| Argumento | Qué hace |
+|---|---|
+| `--server` | servidor dedicado, sin jugador |
+| `--host` | crea la partida y juega (sin pasar por el menú) |
+| `--join=IP` | se une directo |
+| `--name=NOMBRE` | nombre del jugador; es también el nombre de su stash |
+| `--test-bot` | el jugador propio entra solo, revisa dos cajas, dispara a los bots que ve y extrae |
+| `--test-combat` | (servidor) pone un bot a 12 m de cada jugador que entra |
+| `--test-lag=MS` | retrasa los envíos del cliente; con esto el test-bot solo camina en círculo |
+| `--screenshot=RUTA[@S]` | guarda una captura a los S segundos (8 por defecto) y sale |
+
+Prueba automática antes de subir cambios (90 s):
 
 ```bash
-godot --path . -- --server            # servidor dedicado, sin jugador
-godot --path . -- --join=127.0.0.1    # cliente que entra directo
-godot --headless --path . -- --server # servidor sin ventana
+godot --headless --path . -- --server --test-combat > srv.log &
+godot --headless --path . -- --join=127.0.0.1 --test-bot --name=Uno > c1.log &
+godot --headless --path . -- --join=127.0.0.1 --test-bot --name=Dos > c2.log &
 ```
 
-Prueba automática mínima antes de subir cambios de red: un servidor `--headless`
-y dos clientes `--headless --join=127.0.0.1` durante unos segundos. En la salida
-de cada cliente tienen que aparecer dos líneas `[net] aparece jugador`, una con
-`(mío)`, y ninguna línea `ERROR` ni `Exception`.
+(con `timeout 90` delante en Linux). Tiene que haber líneas `[raid] ... extrajo`
+o `murió`, líneas `[combate]`, y **ninguna** `ERROR` ni `Exception` en los tres logs.
+Para ver cómo se ve: `godot --path . -- --host --test-bot --screenshot=captura.png@3`.
 
 Prueba de predicción (sección 3): un cliente con `--test-bot` camina solo y,
 con `--quit-after N`, al salir imprime cuánto tuvo que corregir:
@@ -98,9 +111,21 @@ router o usar una VPN tipo Tailscale/ZeroTier/Radmin.
 
 ## 3. Cómo está armado
 
-- `Main.cs` + `main.tscn`: menú, nivel de prueba, red (ENet), aparición de
-  jugadores con `MultiplayerSpawner`.
+- `Main.cs` + `main.tscn`: menú, mapa (semilla fija, igual en todos), red
+  (ENet), navmesh de los bots (lo hornea solo el servidor).
+- `Raid.cs`: reglas de la partida, todo del lado del servidor: perfiles y stash
+  en disco (`user://stashes/<nombre>.json`), entrar, morir, extraer, reloj,
+  cajas que se rellenan, bolsas de caídos, bots que reaparecen, disparos
+  (`FireRay`). Las constantes de balance están arriba de todo.
 - `Player.cs` + `player.tscn`: jugador en primera persona.
+- `Bot.cs` + `bot.tscn`: bot PvE (patrulla, ve/oye, persigue, dispara).
+- `LootBox.cs` + `lootbox.tscn`: caja o bolsa; el contenido se replica.
+- `Items.cs`: catálogo de objetos (valor y rareza).
+- `Hud.cs`: HUD y pantalla de base. Solo muestra.
+- `Net.cs`: ayudas para que el host (servidor y jugador a la vez) use los mismos
+  RPC que un cliente: `Net.ToServer`, `Net.ToPeer`, `Net.Sender`.
+- El mundo es continuo: cada jugador tiene su propio reloj (15 min) desde que
+  entra; las cajas vacías se rellenan a los 4 min; los bots vuelven a los 45 s.
 - **El servidor es la autoridad de todo.** Los clientes solo mandan su entrada
   (teclas y mirada) por RPC; el servidor mueve, dispara y calcula daño, y el
   `MultiplayerSynchronizer` lo replica. Cualquier cosa nueva que afecte el juego
@@ -124,11 +149,12 @@ router o usar una VPN tipo Tailscale/ZeroTier/Radmin.
 
 1. ~~Movimiento y disparo en red~~ (hecho, sin predicción en el cliente)
 2. ~~Predicción y reconciliación en el cliente~~ (hecho; falta compensación de lag en disparos)
-3. Inventario e items en el mundo
-4. Ciclo de partida: entrada, extracción, timer, perder todo al morir
-5. Bots PvE
-6. Stash persistente entre partidas
-7. Modo zombies (hordas; lo pesado en C#/GDExtension si hace falta)
+3. ~~Inventario e items en el mundo~~ (cajas, bolsas, mochila de 12)
+4. ~~Ciclo de partida~~ (entrada, 4 extracciones, reloj de 15 min, perder todo al morir)
+5. ~~Bots PvE~~ (navmesh, vista/oído, persecución, disparo con dispersión)
+6. ~~Stash persistente~~ (JSON por nombre en el servidor; entrás con hasta 2 botiquines)
+7. Arte, sonido, armas y munición (hoy: cápsulas, cajas grises, rifle infinito)
+8. Modo zombies (hordas; lo pesado en C#/GDExtension si hace falta)
 
 ## 5. Reglas de trabajo
 

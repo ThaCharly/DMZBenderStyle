@@ -17,11 +17,12 @@ namespace Extraction;
 ///
 /// Los demás jugadores se ven por NetPosition/NetYaw/NetPitch (MultiplayerSynchronizer)
 /// e interpolan hacia ahí para no verse a los saltos.
-public partial class Player : CharacterBody3D
+public partial class Player : CharacterBody3D, IDamageable
 {
     const float Walk = 5f, SprintSpeed = 8f, JumpSpeed = 4.8f, Sens = 0.0025f;
     const int Damage = 25;
-    const float Range = 100f;
+    const double FireInterval = 0.11;   // ~545 disparos por minuto
+    const float InteractRange = 3f;
     const int MaxResend = 8;        // entradas sin confirmar que van en cada paquete
     const int MaxServerQueue = 30;  // tope de entradas pendientes en el servidor
     const int MaxStepsPerTick = 4;  // el servidor alcanza a un cliente atrasado sin saltar
@@ -33,6 +34,16 @@ public partial class Player : CharacterBody3D
     [Export] public float NetYaw { get; set; }
     [Export] public float NetPitch { get; set; }
     [Export] public int Health { get; set; } = 100;
+    [Export] public string DisplayName { get; set; } = "";
+
+    // Solo servidor
+    public readonly List<string> Inventory = new();
+    public bool Dead;
+    double _nextShotServer;
+    // Solo dueño
+    double _nextShotClient;
+
+    public Vector3 EyePosition => _head.GlobalPosition;
 
     struct InputFrame
     {
@@ -45,7 +56,6 @@ public partial class Player : CharacterBody3D
 
     Node3D _head;
     Camera3D _camera;
-    Label _hud;
     readonly float _gravity = (float)ProjectSettings.GetSetting("physics/3d/default_gravity");
 
     // Cliente dueño
@@ -90,7 +100,18 @@ public partial class Player : CharacterBody3D
         {
             GetNode<MeshInstance3D>("Body").Visible = false;
             Input.MouseMode = Input.MouseModeEnum.Captured;
-            BuildHud();
+        }
+        else
+        {
+            AddChild(new Label3D
+            {
+                Text = DisplayName,
+                Position = new Vector3(0, 2.1f, 0),
+                Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
+                FontSize = 40,
+                PixelSize = 0.004f,
+                VisibilityRangeEnd = 25,
+            });
         }
     }
 
@@ -102,11 +123,12 @@ public partial class Player : CharacterBody3D
             _yaw -= m.Relative.X * Sens;
             _pitch = Mathf.Clamp(_pitch - m.Relative.Y * Sens, -MaxPitch, MaxPitch);
         }
-        else if (e.IsActionPressed("shoot"))
-        {
-            if (Multiplayer.IsServer()) ServerShoot(_yaw, _pitch);
-            else RpcId(1, MethodName.ServerShoot, _yaw, _pitch);
-        }
+        else if (e.IsActionPressed("interact"))
+            Net.ToServer(this, MethodName.Interact, _yaw, _pitch);
+        else if (e.IsActionPressed("medkit"))
+            Net.ToServer(this, MethodName.UseMedkit);
+        else if (e.IsActionPressed("inventory"))
+            Hud.I.ToggleInventory();
     }
 
     public override void _Process(double delta)
@@ -116,7 +138,8 @@ public partial class Player : CharacterBody3D
             // La mirada propia se aplica al instante.
             Rotation = Rotation with { Y = _yaw };
             _head.Rotation = _head.Rotation with { X = _pitch };
-            _hud.Text = $"Vida: {Health}";
+            Hud.I.SetHealth(Health);
+            Hud.I.SetPrompt(LookPrompt());
             _visualOffset *= Mathf.Exp(-CorrectionSmoothing * (float)delta);
             if (_visualOffset.LengthSquared() > 4f) _visualOffset = Vector3.Zero; // reaparición: sin suavizar
             _head.Position = _headBase + Transform.Basis.Inverse() * _visualOffset;
@@ -134,9 +157,15 @@ public partial class Player : CharacterBody3D
 
     public override void _PhysicsProcess(double delta)
     {
-        if (IsMine)
+        if (IsMine && !Hud.I.LobbyVisible)
         {
             var frame = ReadInput();
+            bool firing = TestBot ? false : Input.MouseMode == Input.MouseModeEnum.Captured && Input.IsActionPressed("shoot");
+            if (firing && Net.Now >= _nextShotClient)
+            {
+                _nextShotClient = Net.Now + FireInterval;
+                Net.ToServer(this, MethodName.ServerShoot, _yaw, _pitch);
+            }
             if (Multiplayer.IsServer())
             {
                 // Host: es su propio servidor, no hay nada que predecir.
@@ -151,7 +180,7 @@ public partial class Player : CharacterBody3D
                 SendPending();
             }
         }
-        if (Multiplayer.IsServer() && !IsMine) ServerTick();
+        if (Multiplayer.IsServer() && !IsMine && !Dead) ServerTick();
         if (Multiplayer.IsServer())
         {
             NetPosition = Position;
@@ -165,12 +194,7 @@ public partial class Player : CharacterBody3D
         var f = new InputFrame { Seq = _nextSeq++, Yaw = _yaw, Pitch = _pitch };
         if (TestBot)
         {
-            // Camina en círculo, corre a ratos y salta cada tanto.
-            _yaw += 0.01f;
-            f.Yaw = _yaw;
-            f.Dir = new Vector2(0, -1);
-            f.Sprint = (f.Seq / 120) % 2 == 0;
-            f.Jump = f.Seq % 90 == 0;
+            TestBotInput(ref f);
         }
         else if (Input.MouseMode == Input.MouseModeEnum.Captured)
         {
@@ -179,6 +203,80 @@ public partial class Player : CharacterBody3D
             f.Sprint = Input.IsActionPressed("sprint");
         }
         return f;
+    }
+
+    // Jugador de prueba: revisa dos cajas y va a la extracción más cercana.
+    // Si --test-lag, camina en círculo (solo se mide la predicción).
+    int _testLooted;
+    double _testNextInteract;
+    Vector3 _testLastPos;
+    double _testStuckAt;
+
+    void TestBotInput(ref InputFrame f)
+    {
+        if (TestLagMs > 0)
+        {
+            _yaw += 0.01f;
+            f.Yaw = _yaw;
+            f.Dir = new Vector2(0, -1);
+            f.Sprint = (f.Seq / 120) % 2 == 0;
+            f.Jump = f.Seq % 90 == 0;
+            return;
+        }
+        // Si ve un bot a menos de 25 m, le dispara.
+        foreach (var n in GetNode("/root/Main/Bots").GetChildren())
+        {
+            if (n is not Bot bot || bot.Health <= 0) continue;
+            var aim = bot.GlobalPosition + new Vector3(0, 1.2f, 0) - EyePosition;
+            if (aim.Length() > 25 || !Raid.LineOfSight(this, EyePosition, bot.GlobalPosition + new Vector3(0, 1.2f, 0), bot)) continue;
+            _yaw = Mathf.Atan2(-aim.X, -aim.Z);
+            _pitch = Mathf.Atan2(aim.Y, new Vector2(aim.X, aim.Z).Length());
+            f.Yaw = _yaw; f.Pitch = _pitch; f.Dir = Vector2.Zero;
+            if (Net.Now >= _nextShotClient)
+            {
+                _nextShotClient = Net.Now + FireInterval * 3;
+                Net.ToServer(this, MethodName.ServerShoot, _yaw, _pitch);
+            }
+            return;
+        }
+        Vector3 goal;
+        LootBox box = null;
+        if (_testLooted < 2)
+        {
+            float best = float.MaxValue;
+            foreach (var b in GetNode("/root/Main/Loot").GetChildren())
+                if (b is LootBox lb && lb.Items.Length > 0 && !lb.IsBag && lb.GlobalPosition.DistanceTo(GlobalPosition) < best)
+                { best = lb.GlobalPosition.DistanceTo(GlobalPosition); box = lb; }
+        }
+        if (box != null) goal = box.GlobalPosition;
+        else
+        {
+            goal = Raid.Extracts[0];
+            foreach (var e in Raid.Extracts)
+                if (e.DistanceTo(GlobalPosition) < goal.DistanceTo(GlobalPosition)) goal = e;
+        }
+        var to = goal - GlobalPosition;
+        _yaw = Mathf.Atan2(-to.X, -to.Z);
+        var flat = new Vector2(to.X, to.Z).Length();
+        _pitch = box != null && flat < 3 ? -Mathf.Atan2(EyePosition.Y - (box.GlobalPosition.Y + 0.4f), flat) : 0;
+        f.Yaw = _yaw;
+        f.Pitch = _pitch;
+        f.Dir = flat > (box != null ? 1.6f : 0.5f) ? new Vector2(0, -1) : Vector2.Zero;
+        f.Sprint = true;
+        // Saltar si no avanza (obstáculo).
+        if (Net.Now > _testStuckAt)
+        {
+            f.Jump = GlobalPosition.DistanceTo(_testLastPos) < 0.5f && f.Dir != Vector2.Zero;
+            if (f.Jump) f.Dir = new Vector2(GD.Randf() > 0.5f ? 1 : -1, -1);
+            _testLastPos = GlobalPosition;
+            _testStuckAt = Net.Now + 0.7;
+        }
+        if (box != null && flat < 2.2f && Net.Now > _testNextInteract)
+        {
+            _testNextInteract = Net.Now + 1;
+            Net.ToServer(this, MethodName.Interact, _yaw, _pitch);
+            _testLooted++;
+        }
     }
 
     /// Un tick de simulación con una entrada. Lo usan igual servidor y cliente:
@@ -198,7 +296,7 @@ public partial class Player : CharacterBody3D
         Velocity = v;
         MoveAndSlide();
         _grounded = IsOnFloor();
-        if (Position.Y < -20 && Multiplayer.IsServer()) Respawn();
+        if (Position.Y < -20 && Multiplayer.IsServer()) Raid.I.PlayerDied(this, "la caída", 0);
     }
 
     // ---------- cliente → servidor ----------
@@ -326,39 +424,63 @@ public partial class Player : CharacterBody3D
         Rotation = Rotation with { Y = _yaw };
     }
 
-    // ---------- disparo ----------
+    // ---------- disparo e interacción (corren en el servidor) ----------
 
     [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
     void ServerShoot(float yaw, float pitch)
     {
-        // Solo corre en el servidor. Usa la posición del servidor y la mirada del
-        // momento del disparo (la de la cola de entradas puede venir atrasada).
-        if (!Multiplayer.IsServer()) return;
-        int sender = Multiplayer.GetRemoteSenderId();
-        if ((sender != 0 && sender != OwnerId) || Health <= 0) return;
+        // Usa la posición del servidor y la mirada del momento del disparo
+        // (la de la cola de entradas puede venir atrasada).
+        if (!Multiplayer.IsServer() || Net.Sender(this) != OwnerId || Dead) return;
+        double now = Net.Now;
+        if (now < _nextShotServer - 0.02) return;   // más rápido que el arma: ignorar
+        _nextShotServer = now + FireInterval;
+        Raid.I.FireRay(this, EyePosition, LookDir(yaw, pitch), Damage, OwnerId, DisplayName);
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void Interact(float yaw, float pitch)
+    {
+        if (!Multiplayer.IsServer() || Net.Sender(this) != OwnerId || Dead) return;
+        if (LookedBox(yaw, pitch) is { } box) Raid.I.Take(this, box);
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void UseMedkit()
+    {
+        if (!Multiplayer.IsServer() || Net.Sender(this) != OwnerId || Dead) return;
+        if (Health >= 100 || !Inventory.Remove(Items.Medkit)) return;
+        Health = Mathf.Min(100, Health + Items.MedkitHeal);
+        Raid.I.SendInventory(this);
+    }
+
+    static Vector3 LookDir(float yaw, float pitch)
+    {
         pitch = Mathf.Clamp(pitch, -MaxPitch, MaxPitch);
-        var dirBasis = new Basis(Vector3.Up, yaw) * new Basis(Vector3.Right, pitch);
-        var from = _head.GlobalPosition;
-        var to = from - dirBasis.Z * Range;
-        var q = PhysicsRayQueryParameters3D.Create(from, to);
+        return -(new Basis(Vector3.Up, yaw) * new Basis(Vector3.Right, pitch)).Z;
+    }
+
+    LootBox LookedBox(float yaw, float pitch)
+    {
+        var from = EyePosition;
+        var q = PhysicsRayQueryParameters3D.Create(from, from + LookDir(yaw, pitch) * InteractRange);
         q.Exclude = new Godot.Collections.Array<Rid> { GetRid() };
         var hit = GetWorld3D().DirectSpaceState.IntersectRay(q);
-        if (hit.Count > 0 && hit["collider"].As<GodotObject>() is Player target)
-            target.TakeDamage(Damage, OwnerId);
+        return hit.Count > 0 ? hit["collider"].As<GodotObject>() as LootBox : null;
     }
 
-    public void TakeDamage(int amount, int attacker)
+    string LookPrompt()
     {
+        if (LookedBox(_yaw, _pitch) is not { } box) return "";
+        return box.Items.Length == 0 ? $"{box.Title}: vacía" : $"[E] Revisar {box.Title.ToLower()} ({box.Items.Length})";
+    }
+
+    public void TakeDamage(int amount, long attackerPeer, string attackerName)
+    {
+        if (Dead) return;
         Health -= amount;
-        GD.Print($"[combate] {attacker} le pegó a {Name}, vida {Health}");
-        if (Health <= 0) Respawn();
-    }
-
-    void Respawn()
-    {
-        Health = 100;
-        Velocity = Vector3.Zero;
-        Position = GetNode<Main>("/root/Main").SpawnPoint();
+        GD.Print($"[combate] {attackerName} → {DisplayName}: {amount}, vida {Health}");
+        if (Health <= 0) Raid.I.PlayerDied(this, attackerName, attackerPeer);
     }
 
     // ---------- HUD y prueba ----------
@@ -380,14 +502,4 @@ public partial class Player : CharacterBody3D
         GD.Print($"[pred] misma secuencia: {_seqErr.Count} comparadas, {bad} con más de 1 cm");
     }
 
-    void BuildHud()
-    {
-        var layer = new CanvasLayer();
-        var cross = new Label { Text = "+" };
-        cross.SetAnchorsPreset(Control.LayoutPreset.Center);
-        layer.AddChild(cross);
-        _hud = new Label { Position = new Vector2(16, 16) };
-        layer.AddChild(_hud);
-        AddChild(layer);
-    }
 }
