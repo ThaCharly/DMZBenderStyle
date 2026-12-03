@@ -6,6 +6,7 @@ namespace Extraction;
 /// El servidor es la autoridad: simula a todos los jugadores.
 /// Argumentos (después de --):  --server   servidor dedicado
 ///                              --join=IP  entrar directo
+///                              --test-bot el jugador propio camina solo (pruebas)
 public partial class Main : Node
 {
     public const int Port = 7777;
@@ -28,6 +29,8 @@ public partial class Main : Node
         {
             if (arg == "--server") StartServer(false);
             else if (arg.StartsWith("--join=")) Join(arg["--join=".Length..]);
+            else if (arg == "--test-bot") Player.TestBot = true;
+            else if (arg.StartsWith("--test-lag=")) Player.TestLagMs = arg["--test-lag=".Length..].ToInt();
         }
     }
 
