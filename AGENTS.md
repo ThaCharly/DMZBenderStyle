@@ -81,6 +81,18 @@ y dos clientes `--headless --join=127.0.0.1` durante unos segundos. En la salida
 de cada cliente tienen que aparecer dos líneas `[net] aparece jugador`, una con
 `(mío)`, y ninguna línea `ERROR` ni `Exception`.
 
+Prueba de predicción (sección 3): un cliente con `--test-bot` camina solo y,
+con `--quit-after N`, al salir imprime cuánto tuvo que corregir:
+
+```bash
+godot --headless --path . -- --server &
+godot --headless --path . --quit-after 600 -- --join=127.0.0.1 --test-bot --test-lag=100
+```
+
+`--test-lag=MS` retrasa los envíos del cliente para simular ping. Resultado
+esperado: con 0 ms, 0 correcciones; con 100–200 ms, alguna de 4–6 cm al
+aterrizar de un salto y nada más.
+
 Puerto: **7777 UDP**. Para jugar entre casas, el host tiene que abrirlo en el
 router o usar una VPN tipo Tailscale/ZeroTier/Radmin.
 
@@ -94,11 +106,24 @@ router o usar una VPN tipo Tailscale/ZeroTier/Radmin.
   `MultiplayerSynchronizer` lo replica. Cualquier cosa nueva que afecte el juego
   (loot, daño, extracción, bots) se decide en el servidor; el cliente solo pide.
 - Todo RPC `AnyPeer` valida quién lo manda (`GetRemoteSenderId()`).
+- **Predicción en el cliente** (`Player.cs`): el dueño simula cada entrada numerada
+  al instante, la guarda y la manda (con las últimas sin confirmar). El servidor
+  simula cada entrada una sola vez y devuelve posición, velocidad, piso y última
+  secuencia. El cliente se pone en ese estado y re-simula lo pendiente; la cámara
+  absorbe la diferencia de a poco.
+  - `Step()` es la única simulación de movimiento y la usan los dos lados. Todo lo
+    que cambie el movimiento va ahí y depende solo de la entrada y del estado.
+  - Re-simular **solo dentro de `_PhysicsProcess`**: `MoveAndSlide()` fuera del
+    tick de física usa el delta del frame de dibujo y la predicción se rompe.
+  - El piso se lleva en `_grounded`, no con `IsOnFloor()`, porque este queda viejo
+    cuando la reconciliación mueve el cuerpo a mano.
+- Los jugadores ajenos se replican con `NetPosition/NetYaw/NetPitch` y se
+  interpolan; nunca se replica `position` directo (pisaría la predicción).
 
 ## 4. Plan
 
 1. ~~Movimiento y disparo en red~~ (hecho, sin predicción en el cliente)
-2. Predicción y reconciliación en el cliente
+2. ~~Predicción y reconciliación en el cliente~~ (hecho; falta compensación de lag en disparos)
 3. Inventario e items en el mundo
 4. Ciclo de partida: entrada, extracción, timer, perder todo al morir
 5. Bots PvE
