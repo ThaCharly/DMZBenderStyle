@@ -27,7 +27,8 @@ public partial class Raid : Node
     /// Zonas de extracción (mismas en todos los equipos; Main las dibuja).
     public static readonly Vector3[] Extracts =
     {
-        new(-42, 0, -42), new(42, 0, 42), new(42, 0, -42), new(-42, 0, 40),
+        // En calles cerca de los bordes de la ciudad (ver City).
+        new(-45, 0, 62), new(45, 0, -62), new(62, 0, 40), new(-62, 0, -40),
     };
 
     static readonly PackedScene PlayerScene = GD.Load<PackedScene>("res://player.tscn");

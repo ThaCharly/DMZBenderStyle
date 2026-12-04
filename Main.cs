@@ -15,7 +15,7 @@ public partial class Main : Node
 {
     public const int Port = 7777;
     const int MaxPlayers = 16;
-    const float MapHalf = 50f;
+    const float MapHalf = City.Half;
 
     Control _menu;
     LineEdit _ipEdit, _nameEdit;
@@ -100,11 +100,11 @@ public partial class Main : Node
         _menu.Hide();
         var spots = new[]
         {
-            (new Vector3(-3, 1.7f, 30), new Vector3(-8, 2f, 10)),    // calle hacia las casas
-            (new Vector3(30, 14f, 35), new Vector3(0, 0, 0)),        // vista alta del pueblo
-            (new Vector3(-11, 1.6f, 9.5f), new Vector3(-13, 1.2f, 14)),  // entrando a una casa
-            (new Vector3(-36, 1.7f, 0), new Vector3(-20, 3f, -20)),  // galpón y árboles
-            (new Vector3(-20, 1.7f, -30), new Vector3(-14.3f, 2.5f, -21.8f)), // contra el sol (atardecer)
+            (new Vector3(-22, 1.7f, 9), new Vector3(10, 1.5f, 6)),        // muelle a lo largo del canal
+            (new Vector3(-60, 30f, 60), new Vector3(-5, 0, 0)),           // vista alta de la ciudad
+            (new Vector3(-15, 1.7f, 25), new Vector3(-15, 3f, 55)),       // calle de asfalto
+            (new Vector3(0, 1.7f, 33), new Vector3(0, 2f, 15)),           // plaza
+            (new Vector3(30, 1.8f, -2), new Vector3(60, 2f, 3)),          // desde el puente (contra el sol)
         };
         if (n == 9)
         {
@@ -203,20 +203,17 @@ public partial class Main : Node
         };
         AddChild(_nav);
 
-        var ground = Village.Ground;
-        // Borde del mapa: empalizada de tablones.
-        var concrete = Graphics.Tex("Planks037A", 2f, new Color(0.8f, 0.75f, 0.7f));
-        Box(new Vector3(0, -0.5f, 0), new Vector3(MapHalf * 2, 1, MapHalf * 2), ground);
-        // Paredes del borde
-        Box(new Vector3(0, 2, -MapHalf), new Vector3(MapHalf * 2, 4, 1), concrete);
-        Box(new Vector3(0, 2, MapHalf), new Vector3(MapHalf * 2, 4, 1), concrete);
-        Box(new Vector3(-MapHalf, 2, 0), new Vector3(1, 4, MapHalf * 2), concrete);
-        Box(new Vector3(MapHalf, 2, 0), new Vector3(1, 4, MapHalf * 2), concrete);
+        // Borde del mapa: muro de ladrillo alto (el suelo lo arma City).
+        var wall = Graphics.Tex("Bricks097", 2.2f, new Color(0.6f, 0.55f, 0.52f));
+        Box(new Vector3(0, 3, -MapHalf), new Vector3(MapHalf * 2, 10, 1), wall);
+        Box(new Vector3(0, 3, MapHalf), new Vector3(MapHalf * 2, 10, 1), wall);
+        Box(new Vector3(-MapHalf, 3, 0), new Vector3(1, 10, MapHalf * 2), wall);
+        Box(new Vector3(MapHalf, 3, 0), new Vector3(1, 10, MapHalf * 2), wall);
 
         var rng = new RandomNumberGenerator { Seed = 1234 };
         var deco = new Node3D { Name = "Deco" };
         AddChild(deco);
-        new Village(_nav, deco, rng, MapHalf).Build();
+        new City(_nav, deco, rng).Build();
 
         foreach (var e in Raid.Extracts) ExtractMarker(e);
     }

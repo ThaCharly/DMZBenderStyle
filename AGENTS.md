@@ -177,9 +177,11 @@ router o usar una VPN tipo Tailscale/ZeroTier/Radmin.
    materiales triplanares con ruido en `Graphics.cs`), presets Bajo/Medio/Alto/Ultra (F2) y contador
    de FPS (F3). Antialiasing elegible; por defecto sin TAA (Bajo FXAA, Medio SMAA, Alto/Ultra
    MSAA 4x + SMAA); con TAA, Bajo/Medio reescalan con FSR 2.2, si no con FSR 1.
-   Mapa: pueblo rural habitado (`Village.cs`): casas con interior y galpones armados por código con
-   texturas PBR de ambientCG (`texturas/`), muebles y objetos de Poly Haven (`modelos/polyhaven/`),
-   árboles propios (tronco + tarjetas de follaje), cielo HDRI (`cielo/`). Armas: pistola y tirador de
+   Mapa: ciudad holandesa estilo Vondel/Ámsterdam (`City.cs`, 140 × 140 m): canal con agua, muelles
+   empedrados, escaleras y 3 puentes; calles de asfalto con veredas; manzanas de casas angostas de
+   ladrillo de 3 a 5 pisos con frontones (cada casa en pocas mallas combinadas); locales con interior y
+   callejones a los patios; una plaza. Texturas PBR de ambientCG (`texturas/`), objetos de Poly Haven
+   (`modelos/polyhaven/`), árboles propios, cielo HDRI (`cielo/`). Armas: pistola y tirador de
    Poly Haven, el resto de Quaternius. Todo CC0, detalle en `modelos/LICENCIA.txt`. Falta: personajes,
    sonido, animaciones de armas.
    Objetivos: RTX 5050 laptop en Alto/Ultra a 1080p 60-72 FPS; GTX 1650 laptop en Medio a 1080p 60.
