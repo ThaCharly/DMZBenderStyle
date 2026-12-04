@@ -248,16 +248,32 @@ public partial class Player
 
     static readonly System.Collections.Generic.Dictionary<string, string> GunModels = new()
     {
-        ["pistola"] = "armas/Pistol.fbx", ["subfusil"] = "armas/P90.fbx", ["escopeta"] = "armas/Shotgun.fbx",
-        ["rifle"] = "armas/Rifle.fbx", ["tirador"] = "armas/SniperRifle.fbx",
+        ["pistola"] = "polyhaven:service_pistol", ["subfusil"] = "armas/P90.fbx", ["escopeta"] = "armas/Shotgun.fbx",
+        ["rifle"] = "armas/Rifle.fbx", ["tirador"] = "polyhaven:bolt_action_rifle_7_62",
     };
 
     /// Modelo del arma centrado, con el caño hacia -Z y el largo de ModelSize.Z.
     public static Node3D GunModel(WeaponDef w, bool shadows)
     {
-        // Los modelos quedan con el caño hacia -Y y la parte de arriba hacia -Z: se acuestan.
-        var m = Models.Make(GunModels[w.Id], w.ModelSize.Z);
-        m.Position = new Vector3(0, -w.ModelSize.Z * 0.5f, 0);
+        string path = GunModels[w.Id];
+        if (path.StartsWith("polyhaven:"))
+        {
+            // Poly Haven: Y arriba, largo a lo largo de X; se gira para que el caño (+X) mire a -Z.
+            var pm = Models.Make(Models.Ph(path["polyhaven:".Length..]), w.ModelSize.Z, byLength: true);
+            pm.Position = new Vector3(0, -w.ModelSize.Y * 0.4f, 0);
+            var ph = new Node3D();
+            var r = new Node3D { RotationDegrees = new Vector3(0, PhGunYaw, 0) };
+            r.AddChild(pm);
+            ph.AddChild(r);
+            foreach (var mi in Models.Meshes(pm))
+                mi.CastShadow = shadows ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off;
+            return ph;
+        }
+        // Quaternius: quedan con el caño hacia -Y y la parte de arriba hacia -Z: se acuestan.
+        // El P90 y la escopeta traen el esqueleto escalado: el tamaño medido no es el que se ve.
+        float fix = w.Id switch { "subfusil" => 1 / 3.13f, "escopeta" => 1 / 4.96f, _ => 1f };
+        var m = Models.Make(path, w.ModelSize.Z * fix);
+        m.Position = new Vector3(0, -w.ModelSize.Z * fix * 0.5f, 0);
         var holder = new Node3D();
         var rot = new Node3D { RotationDegrees = new Vector3(90, 0, 0) };
         rot.AddChild(m);
@@ -267,6 +283,7 @@ public partial class Player
         return holder;
     }
 
+    public static float PhGunYaw = 90;
     Node3D _gunModel;
 
     void UpdateViewmodel()

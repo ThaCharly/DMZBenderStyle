@@ -19,11 +19,13 @@ public static class Models
             Scenes[path] = scene = GD.Load<PackedScene>("res://modelos/" + path);
         var model = scene.Instantiate<Node3D>();
         var fix = new Node3D();
-        if (zUp && !path.StartsWith("naturaleza/")) fix.RotationDegrees = new Vector3(-90, 0, 0);
+        bool ph = path.StartsWith("polyhaven/");
+        if (zUp && !ph && !path.StartsWith("naturaleza/")) fix.RotationDegrees = new Vector3(-90, 0, 0);
         fix.AddChild(model);
         var box = Bounds(fix);
         float size = byLength ? Mathf.Max(box.Size.X, box.Size.Z) : box.Size.Y;
-        float s = size > 0.0001f ? height / size : 1;
+        // height <= 0: tamaño real (los de Poly Haven vienen en metros); -height = factor de escala.
+        float s = height > 0 ? (size > 0.0001f ? height / size : 1) : (height < 0 ? -height : 1);
         fix.Scale = Vector3.One * s;
         // Base en el piso y centrado en X/Z.
         var c = box.GetCenter();
@@ -31,9 +33,12 @@ public static class Models
         var root = new Node3D();
         root.AddChild(fix);
         float value = path.StartsWith("armas/") ? 0.45f : 0.85f;
-        foreach (var mi in Meshes(root)) Dirty_(mi, value);
+        if (!ph) foreach (var mi in Meshes(root)) Dirty_(mi, value);
         return root;
     }
+
+    /// Ruta de un modelo de Poly Haven bajado en 1K.
+    public static string Ph(string id) => $"polyhaven/{id}/{id}_1k.gltf";
 
     /// Crea el modelo como obstáculo estático (entra al navmesh) en la posición dada.
     public static Node3D Place(Node parent, string path, float height, Vector3 pos, float yaw, Collision col, bool byLength = false)

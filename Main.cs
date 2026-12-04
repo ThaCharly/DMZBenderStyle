@@ -100,10 +100,11 @@ public partial class Main : Node
         _menu.Hide();
         var spots = new[]
         {
-            (new Vector3(-30, 1.7f, 22), new Vector3(10, 1.2f, -10)),
-            (new Vector3(28, 2.2f, -20), new Vector3(-5, 1f, 10)),
-            (new Vector3(0, 9f, 46), new Vector3(0, 0, 0)),
-            (new Vector3(-10, 1.7f, 10), new Vector3(20, 3f, -20)),
+            (new Vector3(-3, 1.7f, 30), new Vector3(-8, 2f, 10)),    // calle hacia las casas
+            (new Vector3(30, 14f, 35), new Vector3(0, 0, 0)),        // vista alta del pueblo
+            (new Vector3(-11, 1.6f, 9.5f), new Vector3(-13, 1.2f, 14)),  // entrando a una casa
+            (new Vector3(-36, 1.7f, 0), new Vector3(-20, 3f, -20)),  // galpón y árboles
+            (new Vector3(-20, 1.7f, -30), new Vector3(-14.3f, 2.5f, -21.8f)), // contra el sol (atardecer)
         };
         if (n == 9)
         {
@@ -202,10 +203,9 @@ public partial class Main : Node
         };
         AddChild(_nav);
 
-        var ground = Graphics.Material(Graphics.Surface.Ground, new Color(0.36f, 0.33f, 0.26f));
-        var concrete = Graphics.Material(Graphics.Surface.Concrete, new Color(0.5f, 0.46f, 0.4f));
-        var wood = Graphics.Material(Graphics.Surface.Wood, new Color(0.42f, 0.32f, 0.22f));
-        var metal = Graphics.Material(Graphics.Surface.Metal, new Color(0.36f, 0.38f, 0.36f));
+        var ground = Village.Ground;
+        // Borde del mapa: empalizada de tablones.
+        var concrete = Graphics.Tex("Planks037A", 2f, new Color(0.8f, 0.75f, 0.7f));
         Box(new Vector3(0, -0.5f, 0), new Vector3(MapHalf * 2, 1, MapHalf * 2), ground);
         // Paredes del borde
         Box(new Vector3(0, 2, -MapHalf), new Vector3(MapHalf * 2, 4, 1), concrete);
@@ -214,78 +214,9 @@ public partial class Main : Node
         Box(new Vector3(MapHalf, 2, 0), new Vector3(1, 4, MapHalf * 2), concrete);
 
         var rng = new RandomNumberGenerator { Seed = 1234 };
-        // Granja: edificios de Quaternius sin pisarse entre sí ni las extracciones.
-        var used = new System.Collections.Generic.List<(Vector2 p, float r)>();
-        bool Free(Vector3 p, float r)
-        {
-            if (NearExtract(p, r + 6) || Mathf.Abs(p.X) > MapHalf - r - 2 || Mathf.Abs(p.Z) > MapHalf - r - 2) return false;
-            foreach (var u in used) if (u.p.DistanceTo(new Vector2(p.X, p.Z)) < u.r + r + 3) return false;
-            return true;
-        }
-        Vector3? Spot(float r)
-        {
-            for (int t = 0; t < 60; t++)
-            {
-                var c = new Vector3(rng.RandfRange(-44, 44), 0, rng.RandfRange(-44, 44));
-                if (Free(c, r)) { used.Add((new Vector2(c.X, c.Z), r)); return c; }
-            }
-            return null;
-        }
-        var buildings = new (string path, float h, float r)[]
-        {
-            ("granja/BigBarn.fbx", 10, 9), ("granja/Barn.fbx", 8, 7), ("granja/OpenBarn.fbx", 6.5f, 6),
-            ("granja/SmallBarn.fbx", 5.5f, 5), ("granja/Silo_House.fbx", 13, 6), ("granja/Silo.fbx", 12, 3.5f),
-            ("granja/WaterTower.fbx", 14, 3), ("granja/TowerWindmill.fbx", 16, 5), ("granja/Windmill.fbx", 12, 4),
-            ("granja/Barn.fbx", 8, 7), ("granja/OpenBarn.fbx", 6.5f, 6), ("granja/SmallBarn.fbx", 5.5f, 5),
-            ("granja/ChickenCoop.fbx", 2.6f, 2.5f), ("granja/Well.fbx", 2.2f, 1.5f), ("granja/ChickenCoop.fbx", 2.6f, 2.5f),
-        };
-        foreach (var (path, h, r) in buildings)
-            if (Spot(r) is Vector3 c)
-                Models.Place(_nav, path, h, c, rng.RandiRange(0, 3) * 90 + rng.RandfRange(-8, 8), Models.Collision.Mesh);
-
-        // Cobertura suelta: cajones de madera y contenedores.
-        for (int i = 0; i < 40; i++)
-        {
-            var size = new Vector3(rng.RandfRange(1, 3), rng.RandfRange(1, 2.2f), rng.RandfRange(1, 3));
-            var pos = new Vector3(rng.RandfRange(-46, 46), size.Y / 2, rng.RandfRange(-46, 46));
-            if (!Free(pos, 1)) continue;
-            Box(pos, size, i % 3 == 0 ? metal : wood);
-        }
-        // Cercos en tramos.
-        for (int i = 0; i < 14; i++)
-        {
-            var start = new Vector3(rng.RandfRange(-44, 44), 0, rng.RandfRange(-44, 44));
-            float yaw = rng.RandiRange(0, 1) * 90;
-            var dir = yaw == 0 ? Vector3.Right : Vector3.Forward;
-            int n = rng.RandiRange(2, 5);
-            for (int k = 0; k < n; k++)
-            {
-                var p2 = start + dir * k * 4f;
-                if (!Free(p2, 0.5f)) break;
-                Models.Place(_nav, rng.Randf() < 0.5f ? "granja/Fence.fbx" : "granja/Fence2.fbx", 4f, p2, yaw, Models.Collision.Box, byLength: true);
-            }
-        }
-        // Rocas (sólidas), árboles (tronco sólido) y arbustos (se atraviesan).
-        for (int i = 0; i < 25; i++)
-            if (Spot(1.5f) is Vector3 c)
-                Models.Place(_nav, $"naturaleza/Rock{rng.RandiRange(1, 3)}.fbx", rng.RandfRange(0.8f, 2.4f), c, rng.RandfRange(0, 360), Models.Collision.Mesh);
-        for (int i = 0; i < 45; i++)
-            if (Spot(1.2f) is Vector3 c)
-            {
-                Models.Place(this, $"naturaleza/Tree{rng.RandiRange(1, 4)}.fbx", rng.RandfRange(6, 11), c, rng.RandfRange(0, 360), Models.Collision.None);
-                var trunk = new StaticBody3D { Position = c + new Vector3(0, 1.5f, 0) };
-                trunk.AddChild(new CollisionShape3D { Shape = new CylinderShape3D { Radius = 0.35f, Height = 3 } });
-                _nav.AddChild(trunk);
-            }
-        for (int i = 0; i < 70; i++)
-        {
-            var c = new Vector3(rng.RandfRange(-47, 47), 0, rng.RandfRange(-47, 47));
-            if (NearExtract(c, 5)) continue;
-            Models.Place(this, $"naturaleza/Bush{rng.RandiRange(1, 3)}.fbx", rng.RandfRange(0.8f, 1.6f), c, rng.RandfRange(0, 360), Models.Collision.None);
-        }
-        for (int i = 0; i < 8; i++)
-            if (Spot(0.5f) is Vector3 c)
-                Models.Place(_nav, i % 2 == 0 ? "calle/Streetlight_Single.fbx" : "calle/Sign_Stop.fbx", i % 2 == 0 ? 6 : 2.6f, c, rng.RandfRange(0, 360), Models.Collision.Box);
+        var deco = new Node3D { Name = "Deco" };
+        AddChild(deco);
+        new Village(_nav, deco, rng, MapHalf).Build();
 
         foreach (var e in Raid.Extracts) ExtractMarker(e);
     }

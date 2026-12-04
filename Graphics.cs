@@ -25,6 +25,13 @@ public partial class Graphics : Node
 
     public override void _EnterTree() => I = this;
 
+    /// Giro del HDRI para que su sol coincida con la luz direccional.
+    public static float SkyYaw = 0;
+    /// Cielo elegido (archivo en cielo/). --cielo=NOMBRE para probar otros.
+    public static string SkyName = "qwantani_sunset_puresky";
+    /// Dirección horizontal del sol en los HDRI (los dos tienen el sol en u≈0,6 del panorama).
+    public static float SunYaw = 35;
+
     public override void _Ready()
     {
         var cfg = new ConfigFile();
@@ -41,6 +48,8 @@ public partial class Graphics : Node
                 };
             else if (arg == "--fps") ShowFps(true);
             else if (arg.StartsWith("--aa=")) Aa = (AntiAlias)arg["--aa=".Length..].ToInt();
+            else if (arg.StartsWith("--cielo=")) SkyName = arg["--cielo=".Length..];
+            else if (arg.StartsWith("--sol=")) SunYaw = arg["--sol=".Length..].ToFloat();
             else if (arg == "--no-vsync") DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
 
         _overlay = new CanvasLayer { Layer = 100 };
@@ -69,24 +78,30 @@ public partial class Graphics : Node
             SunAngleMax = 20f,
             SunCurve = 0.08f,
         };
+        // Cielo HDRI (Poly Haven, CC0) si está; si no, el procedural.
+        Material skyMat = sky;
+        string Hdri = $"res://cielo/{SkyName}.hdr";
+        if (ResourceLoader.Exists(Hdri))
+            skyMat = new PanoramaSkyMaterial { Panorama = GD.Load<Texture2D>(Hdri), EnergyMultiplier = 0.85f };
         _env = new Godot.Environment
         {
             BackgroundMode = Godot.Environment.BGMode.Sky,
-            Sky = new Sky { SkyMaterial = sky },
+            Sky = new Sky { SkyMaterial = skyMat, RadianceSize = Sky.RadianceSizeEnum.Size256 },
+            SkyRotation = new Vector3(0, Mathf.DegToRad(SkyYaw), 0),
             AmbientLightSource = Godot.Environment.AmbientSource.Sky,
             AmbientLightSkyContribution = 0.7f,
-            AmbientLightEnergy = 0.8f,
+            AmbientLightEnergy = 0.55f,
             ReflectedLightSource = Godot.Environment.ReflectionSource.Sky,
             TonemapMode = Godot.Environment.ToneMapper.Agx,
-            TonemapExposure = 1.05f,
+            TonemapExposure = 0.95f,
             FogEnabled = true,
             FogMode = Godot.Environment.FogModeEnum.Exponential,
             FogLightColor = new Color(0.6f, 0.52f, 0.42f),
-            FogDensity = 0.006f,
+            FogDensity = 0.0035f,
             FogSunScatter = 0.25f,
             FogSkyAffect = 0.35f,
             FogAerialPerspective = 0.3f,
-            VolumetricFogDensity = 0.012f,
+            VolumetricFogDensity = 0.008f,
             VolumetricFogAlbedo = new Color(0.85f, 0.78f, 0.68f),
             VolumetricFogAnisotropy = 0.6f,
             VolumetricFogLength = 80f,
@@ -95,8 +110,8 @@ public partial class Graphics : Node
             GlowBloom = 0.05f,
             GlowHdrThreshold = 1.1f,
             AdjustmentEnabled = true,
-            AdjustmentContrast = 1.08f,
-            AdjustmentSaturation = 0.78f,
+            AdjustmentContrast = 1.16f,
+            AdjustmentSaturation = 0.85f,
             AdjustmentBrightness = 0.98f,
             SsaoRadius = 1.2f,
             SsaoIntensity = 2.2f,
@@ -107,9 +122,9 @@ public partial class Graphics : Node
         // Sol bajo de atardecer, cálido.
         _sun = new DirectionalLight3D
         {
-            RotationDegrees = new Vector3(-17, -55, 0),
+            RotationDegrees = new Vector3(-14, SunYaw, 0),
             LightColor = new Color(1f, 0.74f, 0.5f),
-            LightEnergy = 1.6f,
+            LightEnergy = 2.0f,
             ShadowEnabled = true,
             ShadowBlur = 1.2f,
             DirectionalShadowMaxDistance = 90f,
@@ -180,7 +195,7 @@ public partial class Graphics : Node
             _env.GlowEnabled = q >= Quality.Medio;
             _env.SdfgiEnabled = q == Quality.Ultra;
             // Sin niebla volumétrica la exponencial hace todo el trabajo.
-            _env.FogDensity = q == Quality.Bajo ? 0.012f : 0.006f;
+            _env.FogDensity = q == Quality.Bajo ? 0.007f : 0.0035f;
         }
         if (save)
         {
@@ -237,6 +252,40 @@ public partial class Graphics : Node
     static readonly Dictionary<string, StandardMaterial3D> Cache = new();
 
     public enum Surface { Ground, Concrete, Wood, Metal }
+
+    /// Material PBR de texturas/ (ambientCG, CC0). metros: tamaño de un mosaico de la textura.
+    public static StandardMaterial3D Tex(string id, float meters = 2f, Color? tint = null, bool triplanar = true)
+    {
+        string key = $"tex:{id}:{meters}:{tint?.ToHtml()}:{triplanar}";
+        if (Cache.TryGetValue(key, out var m)) return m;
+        string b = $"res://texturas/{id}/{id}_1K-JPG_";
+        m = new StandardMaterial3D
+        {
+            AlbedoTexture = GD.Load<Texture2D>(b + "Color.jpg"),
+            AlbedoColor = tint ?? Colors.White,
+            NormalEnabled = true,
+            NormalTexture = GD.Load<Texture2D>(b + "NormalGL.jpg"),
+            RoughnessTexture = GD.Load<Texture2D>(b + "Roughness.jpg"),
+            RoughnessTextureChannel = BaseMaterial3D.TextureChannel.Grayscale,
+            Roughness = 1,
+            TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic,
+        };
+        if (ResourceLoader.Exists(b + "AmbientOcclusion.jpg"))
+        {
+            m.AOEnabled = true;
+            m.AOTexture = GD.Load<Texture2D>(b + "AmbientOcclusion.jpg");
+            m.AOTextureChannel = BaseMaterial3D.TextureChannel.Grayscale;
+        }
+        if (triplanar)
+        {
+            m.Uv1Triplanar = true;
+            m.Uv1WorldTriplanar = true;
+            m.Uv1Scale = Vector3.One / meters;
+            m.Uv1TriplanarSharpness = 4f;
+        }
+        Cache[key] = m;
+        return m;
+    }
 
     public static StandardMaterial3D Material(Surface s, Color tint)
     {

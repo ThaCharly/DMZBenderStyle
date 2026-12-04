@@ -62,6 +62,14 @@ dotnet build             # tiene que dar 0 errores
 Abrir el proyecto: en Godot, Import → elegir `project.godot`. La primera vez
 tarda un poco porque importa todo.
 
+### Git LFS (obligatorio)
+
+Texturas, modelos y cielos van por Git LFS. Instalarlo **antes** de clonar o hacer pull:
+- Windows: viene con Git para Windows; si no, `winget install GitHub.GitLFS`.
+- Linux: `sudo apt install git-lfs` (o el binario de github.com/git-lfs/git-lfs en `~/.local/bin`).
+Después, una vez por clon: `git lfs install` y `git lfs pull`. Si en Godot aparecen texturas rosas o
+modelos que no cargan, falta este paso (los archivos quedaron como punteros de texto).
+
 ## 2. Correr y probar
 
 Desde el editor: F5. Para probar en red, en el editor ir a
@@ -169,8 +177,11 @@ router o usar una VPN tipo Tailscale/ZeroTier/Radmin.
    materiales triplanares con ruido en `Graphics.cs`), presets Bajo/Medio/Alto/Ultra (F2) y contador
    de FPS (F3). Antialiasing elegible; por defecto sin TAA (Bajo FXAA, Medio SMAA, Alto/Ultra
    MSAA 4x + SMAA); con TAA, Bajo/Medio reescalan con FSR 2.2, si no con FSR 1.
-   Modelos low-poly de Quaternius (CC0) en `modelos/`, cargados por `Models.cs` (vienen en cm y con Z
-   arriba; se normalizan y se ensucian los materiales). Falta: texturas reales, personajes, sonido.
+   Mapa: pueblo rural habitado (`Village.cs`): casas con interior y galpones armados por código con
+   texturas PBR de ambientCG (`texturas/`), muebles y objetos de Poly Haven (`modelos/polyhaven/`),
+   árboles propios (tronco + tarjetas de follaje), cielo HDRI (`cielo/`). Armas: pistola y tirador de
+   Poly Haven, el resto de Quaternius. Todo CC0, detalle en `modelos/LICENCIA.txt`. Falta: personajes,
+   sonido, animaciones de armas.
    Objetivos: RTX 5050 laptop en Alto/Ultra a 1080p 60-72 FPS; GTX 1650 laptop en Medio a 1080p 60.
    Pendiente DLSS: Godot no lo trae; solo existe en forks del motor (rama RTX de NVIDIA, Diginaat/godot)
    vía Streamline. Decidir más adelante si se usa un fork compilado con .NET. FSR 3.1 (reescalado) está

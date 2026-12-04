@@ -1,2 +1,5 @@
-LICENCIA: CC0 1.0 (dominio público). Modelos low-poly de Quaternius (https://quaternius.com),
-bajados del espejo github.com/beep2bleep/FreeAssetsByKenneyNLandQuaternius.
+Todo lo de modelos/, texturas/ y cielo/ es CC0 1.0 (dominio público). No hace falta atribuir, pero lo anotamos:
+- modelos/armas: Quaternius, Animated FPS Guns (quaternius.com), vía el espejo github.com/beep2bleep/FreeAssetsByKenneyNLandQuaternius
+- modelos/polyhaven: Poly Haven (polyhaven.com), resolución 1K
+- texturas/: ambientCG (ambientcg.com), 1K-JPG; texturas/Follaje/follaje.png armada con Leaf001 de ambientCG
+- cielo/: HDRI de Poly Haven (qwantani_sunset_puresky, 4K)
