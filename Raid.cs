@@ -380,18 +380,58 @@ public partial class Raid : Node
                 float mult = (head ? 2f : 1f) * (weapon == null ? 1f : Weapons.Falloff(weapon, from.DistanceTo(end)));
                 target.TakeDamage(Mathf.RoundToInt(damage * mult), shooterPeer, shooterName);
                 if (shooterPeer != 0) Net.ToPeer(this, shooterPeer, MethodName.HitConfirm, head);
+                if (target is Player victim && long.TryParse(victim.Name, out long vp) && !victim.Dead)
+                    Net.ToPeer(this, vp, MethodName.HurtFrom, from);
             }
         }
+        // Los bots oyen los disparos de los jugadores y van a ver.
+        if (shooterPeer != 0 && PlayerOf(shooterPeer) is { } sp)
+            foreach (var b in _bots.GetChildren().OfType<Bot>()) b.HearShot(sp, from);
         Rpc(MethodName.ShotFx, from, end, shooterPeer != 0);
     }
 
     [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
     void HitConfirm(bool head) => Hud.I.ShowHit(head);
 
+    [Rpc(MultiplayerApi.RpcMode.Authority, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    void HurtFrom(Vector3 from) => Hud.I.ShowDamageFrom(from);
+
+    static AudioStreamWav _shotSound;
+
+    /// Estampido generado (ruido con caída rápida y un golpe grave): no hay archivos de audio.
+    static AudioStreamWav ShotSound()
+    {
+        if (_shotSound != null) return _shotSound;
+        const int rate = 22050; int n = (int)(rate * 0.45f);
+        var data = new byte[n * 2];
+        var rng = new RandomNumberGenerator { Seed = 7 };
+        float lp = 0;
+        for (int i = 0; i < n; i++)
+        {
+            float t = i / (float)rate;
+            float noise = rng.RandfRange(-1, 1);
+            lp += (noise - lp) * Mathf.Lerp(0.9f, 0.15f, Mathf.Min(1, t * 8));   // se oscurece al apagarse
+            float body = Mathf.Sin(t * Mathf.Tau * 70) * Mathf.Exp(-t * 30);
+            float v = (lp * Mathf.Exp(-t * 11) + body * 0.8f) * Mathf.Min(1, t * 2000);
+            short sv = (short)(Mathf.Clamp(v, -1, 1) * 30000);
+            data[i * 2] = (byte)(sv & 0xff); data[i * 2 + 1] = (byte)((sv >> 8) & 0xff);
+        }
+        return _shotSound = new AudioStreamWav { Data = data, Format = AudioStreamWav.FormatEnum.Format16Bits, MixRate = rate };
+    }
+
     [Rpc(MultiplayerApi.RpcMode.Authority, CallLocal = true, TransferMode = MultiplayerPeer.TransferModeEnum.Unreliable)]
     void ShotFx(Vector3 from, Vector3 to, bool byPlayer)
     {
         if (DisplayServer.GetName() == "headless") return;
+        var snd = new AudioStreamPlayer3D
+        {
+            Stream = ShotSound(), Position = from, UnitSize = 12, MaxDistance = 150, VolumeDb = -2,
+            PitchScale = (byPlayer ? 1f : 0.85f) * (float)GD.RandRange(0.92, 1.08),
+            AttenuationFilterCutoffHz = 3000, AttenuationFilterDb = -18,
+        };
+        AddChild(snd);
+        snd.Play();
+        snd.Finished += snd.QueueFree;
         var mesh = new ImmediateMesh();
         var mat = new StandardMaterial3D
         {

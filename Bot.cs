@@ -7,7 +7,7 @@ namespace Extraction;
 public partial class Bot : CharacterBody3D, IDamageable
 {
     const float PatrolSpeed = 3f, ChaseSpeed = 4.5f;
-    const float SightRange = 40f, PreferredRange = 12f, FovDot = 0.3f;
+    const float SightRange = 40f, PreferredRange = 12f, FovDot = 0.55f;
     const int Damage = 12;
     const double ForgetAfter = 8;
 
@@ -23,7 +23,7 @@ public partial class Bot : CharacterBody3D, IDamageable
     // Solo servidor
     Player _target;
     Vector3 _lastKnown;
-    double _lastSeen = -100, _nextShot, _nextLook, _strafeFlip;
+    double _lastSeen = -100, _spottedAt = -100, _nextShot, _nextLook, _strafeFlip;
     float _strafe = 1;
     Vector3 _goal;
     bool _hasGoal;
@@ -69,7 +69,12 @@ public partial class Bot : CharacterBody3D, IDamageable
         {
             _nextLook = now + 0.2;
             var seen = FindTarget();
-            if (seen != null) { _target = seen; _lastSeen = now; _lastKnown = seen.GlobalPosition; }
+            if (seen != null)
+            {
+                // Tiempo de reacción: al verlo de nuevo tarda en apuntar, y los primeros tiros salen peor.
+                if (now - _lastSeen > 0.5) { _spottedAt = now; _nextShot = Mathf.Max(_nextShot, now + _rng.RandfRange(0.45f, 0.9f)); }
+                _target = seen; _lastSeen = now; _lastKnown = seen.GlobalPosition;
+            }
         }
         if (_target != null && (!IsInstanceValid(_target) || _target.Dead)) _target = null;
 
@@ -150,7 +155,7 @@ public partial class Bot : CharacterBody3D, IDamageable
             float dist = to.Length();
             if (dist > bestDist) continue;
             // Lo ve si está adelante, o muy cerca (lo oye).
-            if (dist > 6 && forward.Dot(to / dist) < FovDot && p != _target) continue;
+            if (dist > 3 && forward.Dot(to / dist) < FovDot && p != _target) continue;
             if (!Raid.LineOfSight(this, _head.GlobalPosition, p.EyePosition, p)) continue;
             best = p;
             bestDist = dist;
@@ -165,9 +170,23 @@ public partial class Bot : CharacterBody3D, IDamageable
         float dist = from.DistanceTo(aim);
         // Más lejos, más dispersión. Moverse rápido también la sube.
         float spread = 0.025f + dist * 0.0028f + (_target.Velocity.Length() > 6 ? 0.03f : 0);
+        // Recién lo vio: más errático durante un segundo y medio.
+        spread += Mathf.Max(0, 1.5f - (float)(Net.Now - _spottedAt)) * 0.04f;
         var dir = (aim - from).Normalized();
         dir = (dir + new Vector3(_rng.Randfn(0, spread), _rng.Randfn(0, spread), _rng.Randfn(0, spread))).Normalized();
         Raid.I.FireRay(this, from, dir, Damage, 0, "un bot");
+    }
+
+    /// Oyó un disparo: si no está peleando, va hacia ahí (de cerca se da vuelta enseguida).
+    public void HearShot(Player shooter, Vector3 pos)
+    {
+        if (Dead) return;
+        float d = GlobalPosition.DistanceTo(pos);
+        if (d > 55 || (_target != null && Net.Now - _lastSeen < 0.5)) return;
+        _target = shooter;
+        _lastKnown = pos + new Vector3(_rng.RandfRange(-4, 4), 0, _rng.RandfRange(-4, 4)) * (d / 30f);
+        _lastSeen = Net.Now - 0.6;   // sabe más o menos dónde, pero no lo está viendo
+        if (d < 20) FaceTowards(pos);
     }
 
     public void TakeDamage(int amount, long attackerPeer, string attackerName)

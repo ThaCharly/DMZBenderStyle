@@ -15,7 +15,7 @@ public static class Net
     public static void ToPeer(Node n, long peer, StringName method, params Variant[] args)
     {
         if (peer == n.Multiplayer.GetUniqueId()) n.Call(method, args);
-        else n.RpcId(peer, method, args);
+        else if (System.Array.IndexOf(n.Multiplayer.GetPeers(), (int)peer) >= 0) n.RpcId(peer, method, args);
     }
 
     /// Quién mandó el RPC que se está ejecutando (llamada local = uno mismo).

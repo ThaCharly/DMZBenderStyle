@@ -23,6 +23,10 @@ public partial class Hud : CanvasLayer
     Label _hitMarker;
     ColorRect _damageFlash;
     int _lastHealth = 100;
+    ProgressBar _healthBar;
+    TextureRect _vignette;
+    Control _dmgPivot;
+    readonly List<(Control arrow, Vector3 from, double until)> _dmgArrows = new();
 
     public bool LobbyVisible => _lobby.Visible;
     public bool InventoryOpen => _invPanel.Visible;
@@ -51,6 +55,21 @@ public partial class Hud : CanvasLayer
         _damageFlash.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         root.AddChild(_damageFlash);
 
+        // Viñeta roja que crece con la vida baja.
+        _vignette = new TextureRect
+        {
+            Texture = VignetteTexture(), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.Scale, MouseFilter = Control.MouseFilterEnum.Ignore,
+            Modulate = new Color(1, 1, 1, 0),
+        };
+        _vignette.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        root.AddChild(_vignette);
+
+        // Centro de la pantalla para las flechas de daño.
+        _dmgPivot = new Control { MouseFilter = Control.MouseFilterEnum.Ignore };
+        _dmgPivot.SetAnchorsPreset(Control.LayoutPreset.Center);
+        root.AddChild(_dmgPivot);
+
         var cross = Centered(root, "+", 0, 0);
         _hitMarker = Centered(root, "×", 0, 0);
         _hitMarker.AddThemeColorOverride("font_color", new Color(1, 0.3f, 0.3f));
@@ -58,7 +77,15 @@ public partial class Hud : CanvasLayer
         _hitMarker.Visible = false;
         cross.AddThemeFontSizeOverride("font_size", 20);
 
-        _health = Corner(root, new Vector2(16, -48), Control.LayoutPreset.BottomLeft, 26);
+        _health = Corner(root, new Vector2(16, -60), Control.LayoutPreset.BottomLeft, 26);
+        _healthBar = new ProgressBar { MaxValue = 100, Value = 100, ShowPercentage = false, MouseFilter = Control.MouseFilterEnum.Ignore };
+        _healthBar.SetAnchorsPreset(Control.LayoutPreset.BottomLeft);
+        _healthBar.Position = new Vector2(16, -22);
+        _healthBar.Size = new Vector2(220, 12);
+        _healthBar.OffsetTop = -22; _healthBar.OffsetBottom = -10; _healthBar.OffsetLeft = 16; _healthBar.OffsetRight = 236;
+        _healthBar.AddThemeStyleboxOverride("background", new StyleBoxFlat { BgColor = new Color(0, 0, 0, 0.55f) });
+        _healthBar.AddThemeStyleboxOverride("fill", new StyleBoxFlat { BgColor = new Color(0.85f, 0.85f, 0.8f) });
+        root.AddChild(_healthBar);
         _weapon = Corner(root, new Vector2(-16, -84), Control.LayoutPreset.BottomRight, 24);
         _weapon.HorizontalAlignment = HorizontalAlignment.Right;
         _clock = Corner(root, new Vector2(-16, 16), Control.LayoutPreset.TopRight, 22);
@@ -175,7 +202,7 @@ public partial class Hud : CanvasLayer
 
     void SetInRaid(bool inRaid)
     {
-        foreach (var c in new Control[] { _health, _clock, _prompt, _center, _weapon })
+        foreach (var c in new Control[] { _health, _healthBar, _vignette, _dmgPivot, _clock, _prompt, _center, _weapon })
             c.Visible = inRaid;
         if (!inRaid) _invPanel.Visible = false;
     }
@@ -196,6 +223,11 @@ public partial class Hud : CanvasLayer
         _health.Text = $"♥ {health}";
         _health.Modulate = health > 50 ? Colors.White : health > 25 ? new Color(1, 0.8f, 0.3f) : new Color(1, 0.3f, 0.3f);
         if (health < _lastHealth) _damageFlash.Color = new Color(0.8f, 0, 0, 0.35f);
+        _healthBar.Value = health;
+        var fill = (StyleBoxFlat)_healthBar.GetThemeStylebox("fill");
+        fill.BgColor = health > 50 ? new Color(0.85f, 0.85f, 0.8f) : health > 25 ? new Color(1, 0.75f, 0.25f) : new Color(0.95f, 0.2f, 0.15f);
+        // Viñeta: aparece por debajo de 60 y llena por debajo de 20.
+        _vignette.Modulate = new Color(1, 1, 1, Mathf.Clamp((60 - health) / 40f, 0, 1) * 0.85f);
         _lastHealth = health;
     }
 
@@ -218,6 +250,20 @@ public partial class Hud : CanvasLayer
         _hitMarker.Modulate = head ? new Color(1, 0.85f, 0.2f) : Colors.White;
     }
 
+    /// Flecha roja alrededor de la mira apuntando hacia donde vino el disparo.
+    public void ShowDamageFrom(Vector3 from)
+    {
+        var holder = new Control { MouseFilter = Control.MouseFilterEnum.Ignore };
+        var arrow = new Polygon2D
+        {
+            Polygon = new[] { new Vector2(0, -175), new Vector2(-26, -148), new Vector2(26, -148) },
+            Color = new Color(0.95f, 0.12f, 0.08f, 0.9f),
+        };
+        holder.AddChild(arrow);
+        _dmgPivot.AddChild(holder);
+        _dmgArrows.Add((holder, from, Net.Now + 1.6));
+    }
+
     public void SetWeapon(string name, int mag, int magSize, int reserve, float reloading, bool scoped)
     {
         _scope.Visible = scoped;
@@ -226,6 +272,20 @@ public partial class Hud : CanvasLayer
         _weapon.Text = $"{name}\n{ammo}";
         _weapon.Modulate = reloading <= 0 && mag == 0 ? new Color(1, 0.35f, 0.35f)
                          : reloading <= 0 && mag <= magSize / 4 ? new Color(1, 0.8f, 0.3f) : Colors.White;
+    }
+
+    static ImageTexture VignetteTexture()
+    {
+        const int n = 128;
+        var img = Image.CreateEmpty(n, n, false, Image.Format.Rgba8);
+        for (int y = 0; y < n; y++)
+        for (int x = 0; x < n; x++)
+        {
+            float dx = (x + 0.5f) / n * 2 - 1, dy = (y + 0.5f) / n * 2 - 1;
+            float r = Mathf.Sqrt(dx * dx + dy * dy) / 1.414f;
+            img.SetPixel(x, y, new Color(0.45f, 0, 0, Mathf.SmoothStep(0.45f, 1f, r)));
+        }
+        return ImageTexture.CreateFromImage(img);
     }
 
     static ImageTexture ScopeTexture()
@@ -255,6 +315,17 @@ public partial class Hud : CanvasLayer
     public override void _Process(double delta)
     {
         _hitMarker.Visible = Net.Now < _hitUntil;
+        var cam = GetViewport().GetCamera3D();
+        for (int i = _dmgArrows.Count - 1; i >= 0; i--)
+        {
+            var (arrow, from, until) = _dmgArrows[i];
+            double left = until - Net.Now;
+            if (left <= 0 || cam == null) { arrow.QueueFree(); _dmgArrows.RemoveAt(i); continue; }
+            // Ángulo en el plano horizontal relativo a hacia dónde mira la cámara.
+            var to = cam.GlobalTransform.AffineInverse() * from;
+            arrow.Rotation = Mathf.Atan2(to.X, -to.Z);
+            arrow.Modulate = new Color(1, 1, 1, Mathf.Min(1, (float)left / 0.6f));
+        }
         var c = _damageFlash.Color;
         _damageFlash.Color = c with { A = Mathf.MoveToward(c.A, 0, (float)delta * 1.2f) };
         for (int i = _feedItems.Count - 1; i >= 0; i--)

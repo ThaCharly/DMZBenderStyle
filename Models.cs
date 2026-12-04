@@ -13,11 +13,15 @@ public static class Models
     static readonly Dictionary<Material, Material> Dirty = new();
 
     /// Instancia un modelo normalizado. height: alto final en metros (o largo, si byLength).
-    public static Node3D Make(string path, float height, bool byLength = false, bool zUp = true)
+    public static Node3D Make(string path, float height, bool byLength = false, bool zUp = true, string[] keep = null)
     {
         if (!Scenes.TryGetValue(path, out var scene))
             Scenes[path] = scene = GD.Load<PackedScene>("res://modelos/" + path);
         var model = scene.Instantiate<Node3D>();
+        // Algunos archivos traen varias piezas sueltas (otra pistola, cargadores): quedarse con las pedidas.
+        if (keep != null)
+            foreach (var mi in new List<MeshInstance3D>(Meshes(model)))
+                if (System.Array.IndexOf(keep, mi.Name.ToString()) < 0) { mi.GetParent().RemoveChild(mi); mi.Free(); }
         var fix = new Node3D();
         bool ph = path.StartsWith("polyhaven/");
         if (zUp && !ph && !path.StartsWith("naturaleza/")) fix.RotationDegrees = new Vector3(-90, 0, 0);
@@ -89,7 +93,7 @@ public static class Models
     }
 
     /// Caja de las mallas en el espacio del padre de root (incluye la transformación de root).
-    static Aabb Bounds(Node3D root)
+    public static Aabb Bounds(Node3D root)
     {
         Aabb box = default; bool first = true;
         void Walk(Node n, Transform3D xf)

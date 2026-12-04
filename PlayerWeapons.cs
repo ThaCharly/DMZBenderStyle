@@ -224,7 +224,8 @@ public partial class Player
         if (_viewmodel != null)
         {
             var hip = new Vector3(0.26f, -0.26f, -0.55f);
-            var ads = new Vector3(0, -0.13f, -0.38f);
+            // Miras (lo más alto del arma) apenas debajo del centro de la cámara.
+            var ads = new Vector3(0, -_gunTop - 0.012f, -0.38f);
             var pos = _ads ? ads : hip;
             if (reloading) pos += new Vector3(0, -0.15f, 0.05f);
             pos += new Vector3(0, 0, 0.06f * _kick);
@@ -259,7 +260,11 @@ public partial class Player
         if (path.StartsWith("polyhaven:"))
         {
             // Poly Haven: Y arriba, largo a lo largo de X; se gira para que el caño (+X) mire a -Z.
-            var pm = Models.Make(Models.Ph(path["polyhaven:".Length..]), w.ModelSize.Z, byLength: true);
+            string id = path["polyhaven:".Length..];
+            string[] keep = id == "service_pistol"
+                ? new[] { "service_pistol_pistol_a", "service_pistol_slide_a", "service_pistol_hammer_a", "service_pistol_trigger_a" }
+                : new[] { "bolt_action_rifle_7_62", "bolt_action_rifle_7_62_scope", "bolt_action_rifle_7_62_bolt_a", "bolt_action_rifle_7_62_trigger" };
+            var pm = Models.Make(Models.Ph(id), w.ModelSize.Z, byLength: true, keep: keep);
             pm.Position = new Vector3(0, -w.ModelSize.Y * 0.4f, 0);
             var ph = new Node3D();
             var r = new Node3D { RotationDegrees = new Vector3(0, PhGunYaw, 0) };
@@ -285,6 +290,7 @@ public partial class Player
 
     public static float PhGunYaw = 90;
     Node3D _gunModel;
+    float _gunTop = 0.13f;
 
     void UpdateViewmodel()
     {
@@ -294,6 +300,8 @@ public partial class Player
         if (_cw == null) { _viewmodel.Visible = false; return; }
         _gunModel = GunModel(_cw, false);
         _viewmodel.AddChild(_gunModel);
+        var b = Models.Bounds(_gunModel);
+        _gunTop = b.End.Y;
         _flash.Position = new Vector3(0, 0.02f, -_cw.ModelSize.Z / 2 - 0.05f);
     }
 

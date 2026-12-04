@@ -105,6 +105,8 @@ public partial class Graphics : Node
             VolumetricFogAlbedo = new Color(0.85f, 0.78f, 0.68f),
             VolumetricFogAnisotropy = 0.6f,
             VolumetricFogLength = 80f,
+            // Sin reproyección temporal: deja estelas como el TAA al moverse.
+            VolumetricFogTemporalReprojectionEnabled = false,
             VolumetricFogSkyAffect = 0.2f,
             GlowIntensity = 0.5f,
             GlowBloom = 0.05f,
