@@ -35,7 +35,7 @@ public partial class Player
     double _nextShotClient;
     bool _ads, _triggerWasDown, _testWantFire;
     float _kick;            // retroceso visual del modelo
-    MeshInstance3D _viewmodel;
+    Node3D _viewmodel;
     OmniLight3D _flash;
     double _flashUntil;
 
@@ -240,37 +240,53 @@ public partial class Player
 
     void BuildViewmodel()
     {
-        _viewmodel = new MeshInstance3D
-        {
-            Position = new Vector3(0.26f, -0.26f, -0.55f),
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-            Visible = false,
-        };
+        _viewmodel = new Node3D { Position = new Vector3(0.26f, -0.26f, -0.55f), Visible = false };
         _camera.AddChild(_viewmodel);
         _flash = new OmniLight3D { LightColor = new Color(1, 0.8f, 0.4f), OmniRange = 4, LightEnergy = 3, Visible = false };
         _viewmodel.AddChild(_flash);
     }
 
+    static readonly System.Collections.Generic.Dictionary<string, string> GunModels = new()
+    {
+        ["pistola"] = "armas/Pistol.fbx", ["subfusil"] = "armas/P90.fbx", ["escopeta"] = "armas/Shotgun.fbx",
+        ["rifle"] = "armas/Rifle.fbx", ["tirador"] = "armas/SniperRifle.fbx",
+    };
+
+    /// Modelo del arma centrado, con el caño hacia -Z y el largo de ModelSize.Z.
+    public static Node3D GunModel(WeaponDef w, bool shadows)
+    {
+        // Los modelos quedan con el caño hacia -Y y la parte de arriba hacia -Z: se acuestan.
+        var m = Models.Make(GunModels[w.Id], w.ModelSize.Z);
+        m.Position = new Vector3(0, -w.ModelSize.Z * 0.5f, 0);
+        var holder = new Node3D();
+        var rot = new Node3D { RotationDegrees = new Vector3(90, 0, 0) };
+        rot.AddChild(m);
+        holder.AddChild(rot);
+        foreach (var mi in Models.Meshes(m))
+            mi.CastShadow = shadows ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off;
+        return holder;
+    }
+
+    Node3D _gunModel;
+
     void UpdateViewmodel()
     {
         if (_viewmodel == null) return;
+        _gunModel?.QueueFree();
+        _gunModel = null;
         if (_cw == null) { _viewmodel.Visible = false; return; }
-        var size = _cw.ModelSize;
-        _viewmodel.Mesh = new BoxMesh
-        {
-            Size = size,
-            Material = new StandardMaterial3D { AlbedoColor = Items.Get(_cw.Id).Color, Roughness = 0.6f, Metallic = 0.4f },
-        };
-        _flash.Position = new Vector3(0, 0.02f, -size.Z / 2 - 0.05f);
+        _gunModel = GunModel(_cw, false);
+        _viewmodel.AddChild(_gunModel);
+        _flash.Position = new Vector3(0, 0.02f, -_cw.ModelSize.Z / 2 - 0.05f);
     }
 
     // Arma de los demás jugadores (solo para verla).
-    MeshInstance3D _remoteGun;
+    Node3D _remoteGun;
     string _remoteGunId;
 
     void BuildRemoteGun()
     {
-        _remoteGun = new MeshInstance3D { Position = new Vector3(0.25f, -0.25f, -0.35f) };
+        _remoteGun = new Node3D { Position = new Vector3(0.25f, -0.25f, -0.35f) };
         GetNode<Node3D>("Head").AddChild(_remoteGun);
     }
 
@@ -280,7 +296,7 @@ public partial class Player
         _remoteGunId = HeldWeapon;
         var w = Weapons.Get(HeldWeapon);
         _remoteGun.Visible = w != null;
-        if (w != null)
-            _remoteGun.Mesh = new BoxMesh { Size = w.ModelSize, Material = new StandardMaterial3D { AlbedoColor = Items.Get(w.Id).Color } };
+        foreach (var c in _remoteGun.GetChildren()) c.QueueFree();
+        if (w != null) _remoteGun.AddChild(GunModel(w, true));
     }
 }

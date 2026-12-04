@@ -82,7 +82,8 @@ argumentos del juego van después de `--`:
 | `--test-lag=MS` | retrasa los envíos del cliente; con esto el test-bot solo camina en círculo |
 | `--quality=bajo\|medio\|alto\|ultra` | fuerza la calidad gráfica (si no, se usa la guardada en `user://graficos.cfg`) |
 | `--fps` / `--no-vsync` | muestra el contador de FPS y ms / desactiva vsync para medir |
-| `--vista=N` | cámara fija de muestra (0-2), sin partida; para comparar calidades con `--screenshot` |
+| `--aa=N` | fuerza el antialiasing: 0 automático, 1 MSAA 4x + SMAA, 2 MSAA 8x + SMAA, 3 SMAA, 4 TAA, 5 FXAA, 6 ninguno |
+| `--vista=N` | cámara fija de muestra (0-3), sin partida; 9 = galería de armas. Para comparar con `--screenshot` |
 | `--screenshot=RUTA[@S]` | guarda una captura a los S segundos (8 por defecto) y sale |
 
 Prueba automática antes de subir cambios (90 s):
@@ -166,7 +167,10 @@ router o usar una VPN tipo Tailscale/ZeroTier/Radmin.
 7. ~~Armas y munición~~ (5 armas, 4 municiones, recarga, apuntar, cabeza x2)
 8. Arte y sonido. Hecho: dirección visual (atardecer sucio estilo Hunt, niebla volumétrica, AgX,
    materiales triplanares con ruido en `Graphics.cs`), presets Bajo/Medio/Alto/Ultra (F2) y contador
-   de FPS (F3). Bajo y Medio usan FSR 2.2. Falta: modelos y texturas reales, sonido.
+   de FPS (F3). Antialiasing elegible; por defecto sin TAA (Bajo FXAA, Medio SMAA, Alto/Ultra
+   MSAA 4x + SMAA); con TAA, Bajo/Medio reescalan con FSR 2.2, si no con FSR 1.
+   Modelos low-poly de Quaternius (CC0) en `modelos/`, cargados por `Models.cs` (vienen en cm y con Z
+   arriba; se normalizan y se ensucian los materiales). Falta: texturas reales, personajes, sonido.
    Objetivos: RTX 5050 laptop en Alto/Ultra a 1080p 60-72 FPS; GTX 1650 laptop en Medio a 1080p 60.
    Pendiente DLSS: Godot no lo trae; solo existe en forks del motor (rama RTX de NVIDIA, Diginaat/godot)
    vía Streamline. Decidir más adelante si se usa un fork compilado con .NET. FSR 3.1 (reescalado) está

@@ -3,3 +3,4 @@
 *.glb binary
 *.wav binary
 *.ogg binary
+*.fbx binary

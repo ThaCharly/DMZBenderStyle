@@ -103,7 +103,26 @@ public partial class Main : Node
             (new Vector3(-30, 1.7f, 22), new Vector3(10, 1.2f, -10)),
             (new Vector3(28, 2.2f, -20), new Vector3(-5, 1f, 10)),
             (new Vector3(0, 9f, 46), new Vector3(0, 0, 0)),
+            (new Vector3(-10, 1.7f, 10), new Vector3(20, 3f, -20)),
         };
+        if (n == 9)
+        {
+            // Galería de armas, vistas de costado (caño hacia la izquierda = -Z de la cámara girada).
+            int k = 0;
+            foreach (var w in new[] { "pistola", "subfusil", "escopeta", "rifle", "tirador" })
+            {
+                var g = Player.GunModel(Weapons.Get(w), true);
+                g.Scale = Vector3.One * 1.5f;
+                g.Position = new Vector3(0, 2 + k * 0.7f, -3);
+                g.RotationDegrees = new Vector3(0, -90, 0);
+                AddChild(g);
+                k++;
+            }
+            var gc = new Camera3D { Fov = 50, Current = true };
+            AddChild(gc);
+            gc.LookAtFromPosition(new Vector3(0, 3.4f, 1.5f), new Vector3(0, 3.4f, -3));
+            return;
+        }
         var (from, to) = spots[n % spots.Length];
         var cam = new Camera3D { Fov = 80, Current = true };
         AddChild(cam);
@@ -184,7 +203,7 @@ public partial class Main : Node
         AddChild(_nav);
 
         var ground = Graphics.Material(Graphics.Surface.Ground, new Color(0.36f, 0.33f, 0.26f));
-        var concrete = Graphics.Material(Graphics.Surface.Concrete, new Color(0.58f, 0.55f, 0.5f));
+        var concrete = Graphics.Material(Graphics.Surface.Concrete, new Color(0.5f, 0.46f, 0.4f));
         var wood = Graphics.Material(Graphics.Surface.Wood, new Color(0.42f, 0.32f, 0.22f));
         var metal = Graphics.Material(Graphics.Surface.Metal, new Color(0.36f, 0.38f, 0.36f));
         Box(new Vector3(0, -0.5f, 0), new Vector3(MapHalf * 2, 1, MapHalf * 2), ground);
@@ -195,28 +214,78 @@ public partial class Main : Node
         Box(new Vector3(MapHalf, 2, 0), new Vector3(1, 4, MapHalf * 2), concrete);
 
         var rng = new RandomNumberGenerator { Seed = 1234 };
-        // Edificios: cuatro paredes con una abertura.
-        for (int i = 0; i < 7; i++)
+        // Granja: edificios de Quaternius sin pisarse entre sí ni las extracciones.
+        var used = new System.Collections.Generic.List<(Vector2 p, float r)>();
+        bool Free(Vector3 p, float r)
         {
-            var c = new Vector3(rng.RandfRange(-35, 35), 0, rng.RandfRange(-35, 35));
-            if (NearExtract(c, 14)) continue;
-            float w = rng.RandfRange(8, 14), d = rng.RandfRange(8, 14), h = 3.5f;
-            Box(c + new Vector3(0, h / 2, -d / 2), new Vector3(w, h, 0.4f), concrete);
-            Box(c + new Vector3(-w / 2, h / 2, 0), new Vector3(0.4f, h, d), concrete);
-            Box(c + new Vector3(w / 2, h / 2, 0), new Vector3(0.4f, h, d), concrete);
-            // pared de enfrente con puerta en el medio
-            float side = (w - 2.4f) / 2;
-            Box(c + new Vector3(-w / 2 + side / 2, h / 2, d / 2), new Vector3(side, h, 0.4f), concrete);
-            Box(c + new Vector3(w / 2 - side / 2, h / 2, d / 2), new Vector3(side, h, 0.4f), concrete);
+            if (NearExtract(p, r + 6) || Mathf.Abs(p.X) > MapHalf - r - 2 || Mathf.Abs(p.Z) > MapHalf - r - 2) return false;
+            foreach (var u in used) if (u.p.DistanceTo(new Vector2(p.X, p.Z)) < u.r + r + 3) return false;
+            return true;
         }
-        // Cobertura suelta
-        for (int i = 0; i < 70; i++)
+        Vector3? Spot(float r)
         {
-            var size = new Vector3(rng.RandfRange(1, 4), rng.RandfRange(1, 2.5f), rng.RandfRange(1, 4));
+            for (int t = 0; t < 60; t++)
+            {
+                var c = new Vector3(rng.RandfRange(-44, 44), 0, rng.RandfRange(-44, 44));
+                if (Free(c, r)) { used.Add((new Vector2(c.X, c.Z), r)); return c; }
+            }
+            return null;
+        }
+        var buildings = new (string path, float h, float r)[]
+        {
+            ("granja/BigBarn.fbx", 10, 9), ("granja/Barn.fbx", 8, 7), ("granja/OpenBarn.fbx", 6.5f, 6),
+            ("granja/SmallBarn.fbx", 5.5f, 5), ("granja/Silo_House.fbx", 13, 6), ("granja/Silo.fbx", 12, 3.5f),
+            ("granja/WaterTower.fbx", 14, 3), ("granja/TowerWindmill.fbx", 16, 5), ("granja/Windmill.fbx", 12, 4),
+            ("granja/Barn.fbx", 8, 7), ("granja/OpenBarn.fbx", 6.5f, 6), ("granja/SmallBarn.fbx", 5.5f, 5),
+            ("granja/ChickenCoop.fbx", 2.6f, 2.5f), ("granja/Well.fbx", 2.2f, 1.5f), ("granja/ChickenCoop.fbx", 2.6f, 2.5f),
+        };
+        foreach (var (path, h, r) in buildings)
+            if (Spot(r) is Vector3 c)
+                Models.Place(_nav, path, h, c, rng.RandiRange(0, 3) * 90 + rng.RandfRange(-8, 8), Models.Collision.Mesh);
+
+        // Cobertura suelta: cajones de madera y contenedores.
+        for (int i = 0; i < 40; i++)
+        {
+            var size = new Vector3(rng.RandfRange(1, 3), rng.RandfRange(1, 2.2f), rng.RandfRange(1, 3));
             var pos = new Vector3(rng.RandfRange(-46, 46), size.Y / 2, rng.RandfRange(-46, 46));
-            if (NearExtract(pos, 7)) continue;
+            if (!Free(pos, 1)) continue;
             Box(pos, size, i % 3 == 0 ? metal : wood);
         }
+        // Cercos en tramos.
+        for (int i = 0; i < 14; i++)
+        {
+            var start = new Vector3(rng.RandfRange(-44, 44), 0, rng.RandfRange(-44, 44));
+            float yaw = rng.RandiRange(0, 1) * 90;
+            var dir = yaw == 0 ? Vector3.Right : Vector3.Forward;
+            int n = rng.RandiRange(2, 5);
+            for (int k = 0; k < n; k++)
+            {
+                var p2 = start + dir * k * 4f;
+                if (!Free(p2, 0.5f)) break;
+                Models.Place(_nav, rng.Randf() < 0.5f ? "granja/Fence.fbx" : "granja/Fence2.fbx", 4f, p2, yaw, Models.Collision.Box, byLength: true);
+            }
+        }
+        // Rocas (sólidas), árboles (tronco sólido) y arbustos (se atraviesan).
+        for (int i = 0; i < 25; i++)
+            if (Spot(1.5f) is Vector3 c)
+                Models.Place(_nav, $"naturaleza/Rock{rng.RandiRange(1, 3)}.fbx", rng.RandfRange(0.8f, 2.4f), c, rng.RandfRange(0, 360), Models.Collision.Mesh);
+        for (int i = 0; i < 45; i++)
+            if (Spot(1.2f) is Vector3 c)
+            {
+                Models.Place(this, $"naturaleza/Tree{rng.RandiRange(1, 4)}.fbx", rng.RandfRange(6, 11), c, rng.RandfRange(0, 360), Models.Collision.None);
+                var trunk = new StaticBody3D { Position = c + new Vector3(0, 1.5f, 0) };
+                trunk.AddChild(new CollisionShape3D { Shape = new CylinderShape3D { Radius = 0.35f, Height = 3 } });
+                _nav.AddChild(trunk);
+            }
+        for (int i = 0; i < 70; i++)
+        {
+            var c = new Vector3(rng.RandfRange(-47, 47), 0, rng.RandfRange(-47, 47));
+            if (NearExtract(c, 5)) continue;
+            Models.Place(this, $"naturaleza/Bush{rng.RandiRange(1, 3)}.fbx", rng.RandfRange(0.8f, 1.6f), c, rng.RandfRange(0, 360), Models.Collision.None);
+        }
+        for (int i = 0; i < 8; i++)
+            if (Spot(0.5f) is Vector3 c)
+                Models.Place(_nav, i % 2 == 0 ? "calle/Streetlight_Single.fbx" : "calle/Sign_Stop.fbx", i % 2 == 0 ? 6 : 2.6f, c, rng.RandfRange(0, 360), Models.Collision.Box);
 
         foreach (var e in Raid.Extracts) ExtractMarker(e);
     }
@@ -319,6 +388,12 @@ public partial class Main : Node
         quality.Selected = (int)Graphics.I.Current;
         quality.ItemSelected += idx => Graphics.I.Apply((Graphics.Quality)(int)idx);
         box.AddChild(quality);
+        box.AddChild(new Label { Text = "Antialiasing:" });
+        var aa = new OptionButton();
+        foreach (Graphics.AntiAlias a in System.Enum.GetValues<Graphics.AntiAlias>()) aa.AddItem(Graphics.Name(a), (int)a);
+        aa.Selected = (int)Graphics.I.Aa;
+        aa.ItemSelected += idx => Graphics.I.SetAntiAlias((Graphics.AntiAlias)(int)idx);
+        box.AddChild(aa);
         _status = new Label();
         box.AddChild(_status);
         var layer = new CanvasLayer { Layer = 2 };

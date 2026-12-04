@@ -12,6 +12,10 @@ public partial class Graphics : Node
     public static Graphics I { get; private set; }
     public Quality Current { get; private set; } = Quality.Alto;
 
+    /// Antialiasing. Automático = lo que trae el preset (sin TAA salvo que se elija).
+    public enum AntiAlias { Automatico, Msaa4Smaa, Msaa8Smaa, Smaa, Taa, Fxaa, Ninguno }
+    public AntiAlias Aa { get; private set; } = AntiAlias.Automatico;
+
     const string ConfigPath = "user://graficos.cfg";
     Godot.Environment _env;
     DirectionalLight3D _sun;
@@ -25,7 +29,10 @@ public partial class Graphics : Node
     {
         var cfg = new ConfigFile();
         if (cfg.Load(ConfigPath) == Error.Ok)
+        {
             Current = (Quality)(int)cfg.GetValue("video", "calidad", (int)Quality.Alto);
+            Aa = (AntiAlias)(int)cfg.GetValue("video", "antialias", 0);
+        }
         foreach (var arg in OS.GetCmdlineUserArgs())
             if (arg.StartsWith("--quality="))
                 Current = arg["--quality=".Length..].ToLower() switch
@@ -33,6 +40,7 @@ public partial class Graphics : Node
                     "bajo" => Quality.Bajo, "medio" => Quality.Medio, "ultra" => Quality.Ultra, _ => Quality.Alto,
                 };
             else if (arg == "--fps") ShowFps(true);
+            else if (arg.StartsWith("--aa=")) Aa = (AntiAlias)arg["--aa=".Length..].ToInt();
             else if (arg == "--no-vsync") DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
 
         _overlay = new CanvasLayer { Layer = 100 };
@@ -118,12 +126,34 @@ public partial class Graphics : Node
         Current = q;
         var vp = GetViewport();
         int i = (int)q;
-        // Reescalado: FSR 2 en Bajo/Medio (renderiza al 59 % / 77 %), nativo con TAA en Alto/Ultra.
-        vp.Scaling3DMode = q <= Quality.Medio ? Viewport.Scaling3DModeEnum.Fsr2 : Viewport.Scaling3DModeEnum.Bilinear;
+        // Antialiasing efectivo: el elegido, o el del preset.
+        var aa = Aa != AntiAlias.Automatico ? Aa : q switch
+        {
+            Quality.Bajo => AntiAlias.Fxaa,
+            Quality.Medio => AntiAlias.Smaa,
+            _ => AntiAlias.Msaa4Smaa,
+        };
+        // Reescalado en Bajo/Medio (renderiza al 59 % / 77 %). FSR 2 es temporal: solo se usa con TAA;
+        // con cualquier otro antialiasing se reescala con FSR 1, que no deja estelas.
+        bool upscale = q <= Quality.Medio;
+        vp.Scaling3DMode = !upscale ? Viewport.Scaling3DModeEnum.Bilinear
+            : aa == AntiAlias.Taa ? Viewport.Scaling3DModeEnum.Fsr2 : Viewport.Scaling3DModeEnum.Fsr;
         vp.Scaling3DScale = q switch { Quality.Bajo => 0.59f, Quality.Medio => 0.77f, _ => 1f };
-        vp.UseTaa = q >= Quality.Alto;
-        vp.ScreenSpaceAA = q == Quality.Bajo ? Viewport.ScreenSpaceAAEnum.Fxaa : Viewport.ScreenSpaceAAEnum.Disabled;
-        vp.Msaa3D = Viewport.Msaa.Disabled;
+        vp.UseTaa = aa == AntiAlias.Taa && !upscale;
+        vp.Msaa3D = upscale ? Viewport.Msaa.Disabled : aa switch
+        {
+            AntiAlias.Msaa4Smaa => Viewport.Msaa.Msaa4X,
+            AntiAlias.Msaa8Smaa => Viewport.Msaa.Msaa8X,
+            _ => Viewport.Msaa.Disabled,
+        };
+        vp.ScreenSpaceAA = aa switch
+        {
+            AntiAlias.Fxaa => Viewport.ScreenSpaceAAEnum.Fxaa,
+            AntiAlias.Smaa or AntiAlias.Msaa4Smaa or AntiAlias.Msaa8Smaa => Viewport.ScreenSpaceAAEnum.Smaa,
+            _ => Viewport.ScreenSpaceAAEnum.Disabled,
+        };
+        // Sin TAA el brillo especular titila; el limitador de rugosidad lo calma.
+        RenderingServer.ScreenSpaceRoughnessLimiterSetActive(aa != AntiAlias.Taa, 0.25f, 0.18f);
         vp.UseDebanding = q >= Quality.Alto;
 
         RenderingServer.DirectionalShadowAtlasSetSize(new[] { 1024, 2048, 4096, 4096 }[i], true);
@@ -156,10 +186,24 @@ public partial class Graphics : Node
         {
             var cfg = new ConfigFile();
             cfg.SetValue("video", "calidad", i);
+            cfg.SetValue("video", "antialias", (int)Aa);
             cfg.Save(ConfigPath);
         }
         GD.Print("[graficos] calidad ", q);
     }
+
+    public void SetAntiAlias(AntiAlias aa) { Aa = aa; Apply(Current); }
+
+    public static string Name(AntiAlias a) => a switch
+    {
+        AntiAlias.Automatico => "Automático (según calidad)",
+        AntiAlias.Msaa4Smaa => "MSAA 4x + SMAA",
+        AntiAlias.Msaa8Smaa => "MSAA 8x + SMAA",
+        AntiAlias.Smaa => "SMAA",
+        AntiAlias.Taa => "TAA",
+        AntiAlias.Fxaa => "FXAA",
+        _ => "Ninguno",
+    };
 
     public static string Name(Quality q) => q switch
     {
@@ -179,9 +223,12 @@ public partial class Graphics : Node
         _fpsAcc += delta; _fpsFrames++;
         _worstMs = System.Math.Max(_worstMs, delta * 1000);
         if (_fpsAcc < 0.5) return;
-        _fps.Text = $"{_fpsFrames / _fpsAcc:0} FPS   {_fpsAcc * 1000 / _fpsFrames:0.0} ms (peor {_worstMs:0.0})   {Name(Current)} · F2";
+        _fps.Text = $"{_fpsFrames / _fpsAcc:0} FPS   {_fpsAcc * 1000 / _fpsFrames:0.0} ms (peor {_worstMs:0.0})   {Name(Current)} · {Name(EffectiveAaShort())} · F2";
         _fpsAcc = 0; _fpsFrames = 0; _worstMs = 0;
     }
+
+    AntiAlias EffectiveAaShort() => Aa != AntiAlias.Automatico ? Aa
+        : Current switch { Quality.Bajo => AntiAlias.Fxaa, Quality.Medio => AntiAlias.Smaa, _ => AntiAlias.Msaa4Smaa };
 
     // ---------- materiales ----------
     // Triplanar con ruido: manchas de mugre, rugosidad variable y relieve. Sin texturas
