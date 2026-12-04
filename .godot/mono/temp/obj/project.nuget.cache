@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "dgSpecHash": "+l1n2jT0Wuw=",
+  "success": true,
+  "projectFilePath": "/home/thacharly/Godot/extraction/Extraction.csproj",
+  "expectedPackageFiles": [
+    "/home/thacharly/.nuget/packages/godot.sourcegenerators/4.7.2/godot.sourcegenerators.4.7.2.nupkg.sha512",
+    "/home/thacharly/.nuget/packages/godotsharp/4.7.2/godotsharp.4.7.2.nupkg.sha512",
+    "/home/thacharly/.nuget/packages/godotsharpeditor/4.7.2/godotsharpeditor.4.7.2.nupkg.sha512",
+    "/home/thacharly/.nuget/packages/microsoft.netcore.app.ref/8.0.34/microsoft.netcore.app.ref.8.0.34.nupkg.sha512",
+    "/home/thacharly/.nuget/packages/microsoft.aspnetcore.app.ref/8.0.34/microsoft.aspnetcore.app.ref.8.0.34.nupkg.sha512"
+  ],
+  "logs": []
+}

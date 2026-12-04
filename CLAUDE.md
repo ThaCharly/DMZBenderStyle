@@ -1,1 +1,1 @@
-Ver [AGENTS.md](AGENTS.md): instalación en Windows y Linux, cómo correr, arquitectura y reglas.
+Leer [TRASPASO_UE5.md](TRASPASO_UE5.md) antes de empezar: diseño del juego, dirección visual y cómo trabajar.
