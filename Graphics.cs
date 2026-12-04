@@ -191,6 +191,7 @@ public partial class Graphics : Node
         {
             _env.SsaoEnabled = q >= Quality.Medio;
             _env.SsilEnabled = q >= Quality.Alto;
+            _env.SsrEnabled = q >= Quality.Alto;   // reflejos en el agua del canal
             _env.VolumetricFogEnabled = q >= Quality.Medio;
             _env.GlowEnabled = q >= Quality.Medio;
             _env.SdfgiEnabled = q == Quality.Ultra;
