@@ -19,13 +19,7 @@ un prototipo justamente por eso. Toda decisión de render tiene que priorizar un
   Son referencias, **no una copia**: el juego tiene que tener estética propia.
 - Realista y equilibrado, no hiperrealismo de demo de UE5. Nada de mugre o
   destrucción exagerada por ahora (el desgaste se verá más adelante).
-- Plan de render propuesto (validar con el dueño en la prueba):
-  - **Iluminación horneada** (GPU Lightmass), sin Lumen ni Nanite por defecto.
-    Menos efectos temporales → menos ghosting, y rinde en hardware modesto.
-  - Antialiasing a comparar en la prueba: **DLAA / DLSS 4** (plugin oficial de
-    NVIDIA), **MSAA 4x con el Forward Renderer**, y TSR como referencia.
-    TAA/TSR solo como opción, nunca por defecto si hay alternativa.
-  - Texturas en resolución suficiente para fachadas (2K/4K), anisotrópico alto.
+- Plan de render: el **look Source** (ver la sección siguiente).
 - Hardware objetivo:
   - Dueño: laptop RTX 5050 → Alto/Ultra a 1080p, 60–72 FPS.
   - Amigo: laptop GTX 1650 (4 GB) → Medio.
@@ -36,20 +30,52 @@ un prototipo justamente por eso. Toda decisión de render tiene que priorizar un
   y `cielo/` (HDRI de Poly Haven). Créditos en `modelos/LICENCIA.txt`.
   Revisar también qué hay gratis en Fab hoy.
 
-## Primer paso: prueba, no portar todavía
+## Look Source: el objetivo de render
 
-Antes de portar sistemas, una prueba visual para que el dueño decida con sus ojos:
+Lo que el dueño quiere es la imagen de **Source**: en calidad máxima no había
+dientes de sierra ni ghosting, y corría como la seda. L4D2, Portal 2, CS:GO y
+TF2 no son fotorrealistas, pero se ven muy bien: nitidez, estabilidad y buen
+trabajo de arte e iluminación, no efectos en tiempo real. Se trata de esa
+**filosofía de imagen** (no de copiar el estilo de ningún juego de Valve),
+llevada a materiales PBR actuales.
+
+Por qué Source se ve así, y cómo se hace lo mismo en Unreal:
+
+| Source | Unreal 5.8 |
+|---|---|
+| Forward rendering | Project Settings → Rendering → **Forward Shading** activado |
+| MSAA | Anti-Aliasing Method = **MSAA**, 4x (8x en Ultra si rinde) |
+| Lightmaps horneados con rebote (VRAD) | Luces **Static/Stationary** + **GPU Lightmass**; Global Illumination = None (sin Lumen) |
+| Cubemaps para reflejos | **Reflection Captures** (sphere/box) y Planar Reflection solo para el agua si hace falta; Reflections = None o capturas |
+| Sombras horneadas + sombras dinámicas simples | Sombras de lightmap + cascadas de la luz direccional estacionaria; **Virtual Shadow Maps apagados** |
+| Sin nada temporal | **Nanite, Lumen, TSR/TAA apagados.** Ojo con efectos que acumulan entre cuadros: volumetric fog (o su reproyección temporal), SSR, SSGI, motion blur |
+
+Notas:
+- En forward + MSAA, el aliasing de brillo en superficies finas (ladrillo,
+  adoquín) se ataca con mipmaps/anisotrópico, normal maps filtrados y
+  *specular anti-aliasing* en los materiales, no con un filtro temporal.
+- DLAA/DLSS 4 queda como **opción** en el menú, para comparar; no es la base.
+- La niebla de distancia (Exponential Height Fog sin volumetría) está bien.
+- Objetivo de rendimiento holgado: la imagen limpia tiene que ir de la mano
+  de FPS altos y estables, como en Source.
+
+## Primer paso: prueba visual
+
+Antes de construir el juego, una prueba visual para que el dueño decida con sus ojos:
 
 1. Proyecto C++ nuevo en UE 5.8 (en un repo o carpeta aparte, a definir con él).
 2. Una calle de la ciudad holandesa: fachadas de ladrillo, adoquín, asfalto,
    un tramo de canal. Texturas de ambientCG (Bricks*, PavingStones*, Asphalt*).
 3. Personaje en primera persona en C++ con un arma en mano.
-4. Luz horneada + cielo de tarde (HDRI `qwantani_sunset_puresky` de Poly Haven,
-   sol bajo).
-5. Un selector en juego para alternar DLAA / DLSS / MSAA forward / TSR y ver
+4. Configurar el **look Source** de la sección anterior: luz horneada y cielo
+   de tarde (HDRI `qwantani_sunset_puresky` de Poly Haven, sol bajo).
+5. Un selector en juego para comparar MSAA 4x/8x contra DLAA y TSR, y ver
    los FPS (F2 cambia calidad, F3 muestra FPS).
 
-Si le convence, recién ahí portar.
+Si le convence, recién ahí se construye el juego. Si ni así lo convence, la
+alternativa que se habló es un **motor propio** en C++ con esa misma filosofía
+(forward + MSAA + lightmaps + cubemaps, con Jolt para física y una librería de
+red existente): avisarle y no arrancarlo sin que lo decida.
 
 ## Reglas para el código
 
