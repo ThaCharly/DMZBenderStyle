@@ -1,33 +1,24 @@
 # Traspaso a Unreal Engine 5.8
 
-Este documento es para el agente (Claude Code) que siga el proyecto en Windows,
-en Unreal. Resume lo que se hizo en Godot, por qué se cambia de motor, el diseño
-del juego y cómo trabajar con el dueño del proyecto. Leelo entero antes de empezar.
+Este documento es para el agente (Claude Code) que arranque el proyecto en
+Windows, en Unreal Engine 5.8 (ya instalado, con Visual Studio). Tiene el diseño
+del juego, la dirección visual y cómo trabajar con el dueño. Leelo entero antes
+de empezar. Se arranca de cero: no hay código previo que portar.
 
-El código en Godot (C#) queda en este repo como referencia: los archivos `.cs`
-son la fuente de verdad para reglas y números. Portar el **diseño**, no la
-estructura: en Unreal hay que usar lo que el motor ya trae.
+## Lo más importante sobre la imagen
 
-## Por qué se deja Godot
-
-El dueño probó el juego jugable (ciudad, bots, armas, extracción) y no le
-convenció la imagen:
-
-- **Ghosting** aun sin TAA. En Godot, SSAO, SSIL, SSR, SDFGI y la niebla
-  volumétrica se calculan a media resolución y se acumulan entre cuadros:
-  al moverse dejan estelas. Apagarlos deja una imagen plana.
-- **Aliasing**: MSAA solo suaviza bordes de geometría; el brillo de ladrillos
-  y adoquines titila. FXAA/SMAA no alcanzan. Ladrillos "pixelados".
-- Godot no tiene DLSS oficial (solo forks).
-
-**Odia el TAA** (y el borroneo/ghosting tipo RDR2). Cualquier decisión de
-render tiene que priorizar una imagen limpia en movimiento.
+El dueño **odia el TAA** y cualquier ghosting o borroneo al moverse (el tipo de
+RDR2), y también el aliasing que hace titilar ladrillos y adoquines. Ya descartó
+un prototipo justamente por eso. Toda decisión de render tiene que priorizar una
+**imagen nítida y limpia en movimiento**.
 
 ## Dirección de arte y técnica
 
-- Referencia nueva: **Ready or Not** (UE4). Antes: Hunt: Showdown / Arc Raiders,
-  con la suciedad de Hunt pero sin que todo esté destruido. Realista pero no
-  hiperrealismo de demo de UE5.
+- Referencias: **Ready or Not** (UE4) en lo técnico y visual, y **DMZ** (el modo
+  de Call of Duty: Modern Warfare II, 2022) en el tono y el tipo de mapa.
+  Son referencias, **no una copia**: el juego tiene que tener estética propia.
+- Realista y equilibrado, no hiperrealismo de demo de UE5. Nada de mugre o
+  destrucción exagerada por ahora (el desgaste se verá más adelante).
 - Plan de render propuesto (validar con el dueño en la prueba):
   - **Iluminación horneada** (GPU Lightmass), sin Lumen ni Nanite por defecto.
     Menos efectos temporales → menos ghosting, y rinde en hardware modesto.
@@ -39,9 +30,11 @@ render tiene que priorizar una imagen limpia en movimiento.
   - Dueño: laptop RTX 5050 → Alto/Ultra a 1080p, 60–72 FPS.
   - Amigo: laptop GTX 1650 (4 GB) → Medio.
   - Bajo: algo como Ryzen 5 5500U con Vega 7.
-- Assets: **solo gratis por ahora**. Fuentes usadas: ambientCG (texturas PBR,
-  CC0), Poly Haven (modelos y HDRI, CC0), Quaternius (CC0). Revisar qué hay
-  gratis en Fab hoy. Créditos en `modelos/LICENCIA.txt`.
+- Assets: **solo gratis por ahora**. En este repo quedan assets CC0 ya bajados:
+  `texturas/` (ambientCG, PBR), `modelos/polyhaven/` (Poly Haven, glTF 1K),
+  `modelos/` resto (Quaternius, FBX: al dueño le parecieron demasiado low-poly)
+  y `cielo/` (HDRI de Poly Haven). Créditos en `modelos/LICENCIA.txt`.
+  Revisar también qué hay gratis en Fab hoy.
 
 ## Primer paso: prueba, no portar todavía
 
@@ -54,7 +47,7 @@ Antes de portar sistemas, una prueba visual para que el dueño decida con sus oj
 4. Luz horneada + cielo de tarde (HDRI `qwantani_sunset_puresky` de Poly Haven,
    sol bajo).
 5. Un selector en juego para alternar DLAA / DLSS / MSAA forward / TSR y ver
-   los FPS (en el Godot eran F2 calidad, F3 FPS).
+   los FPS (F2 cambia calidad, F3 muestra FPS).
 
 Si le convence, recién ahí portar.
 
@@ -65,8 +58,7 @@ Si le convence, recién ahí portar.
   sonido, material), el Animation Blueprint mínimo indispensable y nada de
   lógica en nodos. HUD en Slate o UMG con lógica en C++.
 - Multijugador servidor-autoritativo. Usar la replicación de Unreal y
-  `CharacterMovementComponent` (predicción y reconciliación ya resueltas): en
-  Godot eso se hizo a mano, no copiarlo.
+  `CharacterMovementComponent` (predicción y reconciliación ya resueltas).
 - Comentarios y textos del juego en **español rioplatense**, como el resto.
 
 ## El juego
@@ -74,7 +66,7 @@ Si le convence, recién ahí portar.
 Extraction shooter en primera persona. Modo PvPvE ahora, **modo zombies** después.
 Repo: `ThaCharly/DMZBenderStyle` (privado).
 
-### Ciclo de partida (ver `Raid.cs`)
+### Ciclo de partida
 
 - Base/stash → entrás a la incursión con hasta 2 botiquines, tu arma y 3 cajas
   de munición por arma.
@@ -89,11 +81,11 @@ Repo: `ThaCharly/DMZBenderStyle` (privado).
 - Mochila de 16 lugares. E revisa (agarra lo más valioso primero), H botiquín
   (+40), Tab mochila.
 
-### Jugador (`Player.cs`)
+### Jugador
 
 Caminar 5 m/s, correr 8, salto 4.8, vida 100, interacción a 3 m.
 
-### Armas (`Weapons.cs`)
+### Armas
 
 | Arma | Munición | Daño | Perdigones | Intervalo (s) | Auto | Cargador | Recarga (s) | Alcance pleno (m) |
 |---|---|---|---|---|---|---|---|---|
@@ -105,17 +97,37 @@ Caminar 5 m/s, correr 8, salto 4.8, vida 100, interacción a 3 m.
 
 - Daño completo hasta el alcance pleno; baja linealmente hasta 50 % al doble.
 - Cabeza ×2. Hitscan.
-- Dispersión distinta desde la cadera, apuntando y moviéndose; retroceso
-  vertical. Valores exactos en `Weapons.cs`.
+- Dispersión (desvío típico en radianes) desde la cadera / apuntando / extra
+  al moverse, retroceso vertical por tiro (rad) y FOV al apuntar:
+
+| Arma | Cadera | Apuntando | Moviéndose | Retroceso | FOV apuntando |
+|---|---|---|---|---|---|
+| Pistola | 0.020 | 0.006 | 0.02 | 0.020 | 65 |
+| Subfusil | 0.030 | 0.012 | 0.02 | 0.012 | 62 |
+| Escopeta | 0.065 | 0.050 | 0.01 | 0.060 | 65 |
+| Rifle de asalto | 0.028 | 0.004 | 0.03 | 0.014 | 55 |
+| Rifle de tirador | 0.050 | 0.001 | 0.05 | 0.045 | 28 |
+
+  FOV normal: 80.
 - El tirador muestra una mira telescópica al apuntar.
 
-### Objetos (`Items.cs`)
+### Objetos
 
-Chatarra 50, cables 120, botiquín 250, batería 300, placa 800, disco duro 1500,
-lingote de oro 5000, más munición y armas como objetos con valor. Cada uno tiene
-un peso de rareza para el loot (tabla en `Items.cs`).
+Valor y peso de rareza en el loot (más peso = más común):
 
-### Bots (`Bot.cs`)
+| Objeto | Valor | Peso | | Objeto | Valor | Peso |
+|---|---|---|---|---|---|---|
+| Chatarra | 50 | 34 | | Munición 9 mm (×30) | 60 | 14 |
+| Cables | 120 | 22 | | Munición 5.56 (×30) | 120 | 8 |
+| Botiquín (+40) | 250 | 10 | | Cartuchos cal. 12 (×12) | 90 | 7 |
+| Batería | 300 | 10 | | Munición 7.62 (×20) | 200 | 4 |
+| Placa de circuito | 800 | 5 | | Pistola | 200 | 5 |
+| Disco duro | 1 500 | 3 | | Subfusil | 700 | 3 |
+| Lingote de oro | 5 000 | 1 | | Escopeta | 650 | 3 |
+| | | | | Rifle de asalto | 1 400 | 2 |
+| | | | | Rifle de tirador | 2 200 | 1 |
+
+### Bots
 
 - Patrulla por navmesh a 3 m/s y persigue a 4.5 m/s. Prefiere pelear a 12 m,
   moviéndose de costado.
@@ -128,9 +140,9 @@ un peso de rareza para el loot (tabla en `Items.cs`).
 - 12 de daño por tiro; dispersión que crece con la distancia y si corrés.
   Olvida a los 8 s.
 
-### Feedback de combate (lo pidió el dueño tras jugar)
+### Feedback de combate
 
-Sin esto el juego le resultaba injusto:
+Imprescindible: sin esto el combate se siente injusto.
 
 - **Flecha de dirección de daño** alrededor de la mira.
 - **Sonido 3D** de disparos.
@@ -140,7 +152,7 @@ Sin esto el juego le resultaba injusto:
 
 Al apuntar, las miras tienen que quedar en el centro de la pantalla.
 
-### Mapa (`City.cs`)
+### Mapa
 
 Ciudad holandesa inspirada en **Vondel (DMZ)**, de 140×140 m:
 
@@ -170,11 +182,5 @@ Para la prueba de UE5 alcanza con una calle y un tramo de canal.
 - Descargas: avisar qué se baja y cómo se desinstala.
 - Trabaja con un amigo en Windows y él alterna Linux/Windows: dejar
   instrucciones de instalación en un `AGENTS.md` para ambos.
-- Git LFS para binarios (jpg, png, hdr, exr, fbx, glb, uasset/umap en Unreal).
-
-## Pendiente que quedó de Godot
-
-- DLSS se investigó: en Godot solo en forks. En Unreal es el plugin oficial.
-- No hubo modo zombies todavía.
-- Rama `feature/feedback`: feedback de combate (sonidos, flechas de daño, barra
-  de vida, bots con reacción y oído, apuntado corregido, niebla sin reproyección).
+- Git LFS para binarios (jpg, png, hdr, exr, fbx, glb, gltf, bin, uasset, umap).
+- Ramas por tarea (`feature/...`), merge a `main` y push cuando funciona.

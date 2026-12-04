@@ -1,6 +1,10 @@
-.godot/
-bin/
-obj/
-*.user
+# Unreal
+Binaries/
+Intermediate/
+Saved/
+DerivedDataCache/
 .vs/
 .vscode/
+*.sln
+*.suo
+*.user
