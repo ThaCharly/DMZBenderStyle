@@ -8,3 +8,8 @@ DerivedDataCache/
 *.sln
 *.suo
 *.user
+
+# Restos del prototipo anterior (no subir)
+.godot/
+bin/
+obj/
