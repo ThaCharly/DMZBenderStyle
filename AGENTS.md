@@ -80,6 +80,9 @@ argumentos del juego van después de `--`:
 | `--test-bot` | el jugador propio entra solo, revisa dos cajas, dispara a los bots que ve y extrae |
 | `--test-combat` | (servidor) pone un bot a 12 m de cada jugador que entra |
 | `--test-lag=MS` | retrasa los envíos del cliente; con esto el test-bot solo camina en círculo |
+| `--quality=bajo\|medio\|alto\|ultra` | fuerza la calidad gráfica (si no, se usa la guardada en `user://graficos.cfg`) |
+| `--fps` / `--no-vsync` | muestra el contador de FPS y ms / desactiva vsync para medir |
+| `--vista=N` | cámara fija de muestra (0-2), sin partida; para comparar calidades con `--screenshot` |
 | `--screenshot=RUTA[@S]` | guarda una captura a los S segundos (8 por defecto) y sale |
 
 Prueba automática antes de subir cambios (90 s):
@@ -161,7 +164,13 @@ router o usar una VPN tipo Tailscale/ZeroTier/Radmin.
 5. ~~Bots PvE~~ (navmesh, vista/oído, persecución, disparo con dispersión)
 6. ~~Stash persistente~~ (JSON por nombre en el servidor; entrás con hasta 2 botiquines)
 7. ~~Armas y munición~~ (5 armas, 4 municiones, recarga, apuntar, cabeza x2)
-8. Arte y sonido (hoy: cápsulas, cajas grises, sin sonido)
+8. Arte y sonido. Hecho: dirección visual (atardecer sucio estilo Hunt, niebla volumétrica, AgX,
+   materiales triplanares con ruido en `Graphics.cs`), presets Bajo/Medio/Alto/Ultra (F2) y contador
+   de FPS (F3). Bajo y Medio usan FSR 2.2. Falta: modelos y texturas reales, sonido.
+   Objetivos: RTX 5050 laptop en Alto/Ultra a 1080p 60-72 FPS; GTX 1650 laptop en Medio a 1080p 60.
+   Pendiente DLSS: Godot no lo trae; solo existe en forks del motor (rama RTX de NVIDIA, Diginaat/godot)
+   vía Streamline. Decidir más adelante si se usa un fork compilado con .NET. FSR 3.1 (reescalado) está
+   en un PR de Godot (#111631); cambiarlo cuando entre estable.
 9. Modo zombies (hordas; lo pesado en C#/GDExtension si hace falta)
 
 ## 5. Reglas de trabajo

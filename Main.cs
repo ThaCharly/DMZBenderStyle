@@ -26,6 +26,7 @@ public partial class Main : Node
     {
         _raid = GetNode<Raid>("Raid");
         SetupInput();
+        AddChild(new Graphics());
         BuildLevel();
         BuildMenu();
         AddChild(new Hud());
@@ -41,6 +42,7 @@ public partial class Main : Node
             else if (arg == "--test-combat") Raid.TestCombat = true;
             else if (arg == "--test-bot") { Player.TestBot = true; Raid.TestBot = true; }
             else if (arg.StartsWith("--test-lag=")) Player.TestLagMs = arg["--test-lag=".Length..].ToInt();
+            else if (arg.StartsWith("--vista=")) View(arg["--vista=".Length..].ToInt());
         }
         if (server || host) StartServer(host);
         else if (join != null) Join(join);
@@ -90,6 +92,22 @@ public partial class Main : Node
             _status.Text = "Se cayó el servidor";
             _menu.Show();
         };
+    }
+
+    /// Cámara fija para comparar calidades (sin partida).
+    void View(int n)
+    {
+        _menu.Hide();
+        var spots = new[]
+        {
+            (new Vector3(-30, 1.7f, 22), new Vector3(10, 1.2f, -10)),
+            (new Vector3(28, 2.2f, -20), new Vector3(-5, 1f, 10)),
+            (new Vector3(0, 9f, 46), new Vector3(0, 0, 0)),
+        };
+        var (from, to) = spots[n % spots.Length];
+        var cam = new Camera3D { Fov = 80, Current = true };
+        AddChild(cam);
+        cam.LookAtFromPosition(from, to);
     }
 
     async void Screenshot(string arg)
@@ -151,19 +169,7 @@ public partial class Main : Node
 
     void BuildLevel()
     {
-        var env = new Godot.Environment
-        {
-            BackgroundMode = Godot.Environment.BGMode.Sky,
-            Sky = new Sky { SkyMaterial = new ProceduralSkyMaterial() },
-            AmbientLightSource = Godot.Environment.AmbientSource.Sky,
-            TonemapMode = Godot.Environment.ToneMapper.Filmic,
-            FogEnabled = true,
-            FogDensity = 0.004f,
-            FogSkyAffect = 0.2f,
-            FogLightColor = new Color(0.62f, 0.66f, 0.7f),
-        };
-        AddChild(new WorldEnvironment { Environment = env });
-        AddChild(new DirectionalLight3D { RotationDegrees = new Vector3(-50, 30, 0), ShadowEnabled = true });
+        Graphics.I.BuildWorld(this);
 
         _nav = new NavigationRegion3D
         {
@@ -177,9 +183,10 @@ public partial class Main : Node
         };
         AddChild(_nav);
 
-        var ground = new Color(0.33f, 0.36f, 0.28f);
-        var concrete = new Color(0.55f, 0.53f, 0.5f);
-        var crate = new Color(0.45f, 0.42f, 0.36f);
+        var ground = Graphics.Material(Graphics.Surface.Ground, new Color(0.36f, 0.33f, 0.26f));
+        var concrete = Graphics.Material(Graphics.Surface.Concrete, new Color(0.58f, 0.55f, 0.5f));
+        var wood = Graphics.Material(Graphics.Surface.Wood, new Color(0.42f, 0.32f, 0.22f));
+        var metal = Graphics.Material(Graphics.Surface.Metal, new Color(0.36f, 0.38f, 0.36f));
         Box(new Vector3(0, -0.5f, 0), new Vector3(MapHalf * 2, 1, MapHalf * 2), ground);
         // Paredes del borde
         Box(new Vector3(0, 2, -MapHalf), new Vector3(MapHalf * 2, 4, 1), concrete);
@@ -208,7 +215,7 @@ public partial class Main : Node
             var size = new Vector3(rng.RandfRange(1, 4), rng.RandfRange(1, 2.5f), rng.RandfRange(1, 4));
             var pos = new Vector3(rng.RandfRange(-46, 46), size.Y / 2, rng.RandfRange(-46, 46));
             if (NearExtract(pos, 7)) continue;
-            Box(pos, size, crate);
+            Box(pos, size, i % 3 == 0 ? metal : wood);
         }
 
         foreach (var e in Raid.Extracts) ExtractMarker(e);
@@ -221,34 +228,52 @@ public partial class Main : Node
         return false;
     }
 
-    void Box(Vector3 pos, Vector3 size, Color color)
+    void Box(Vector3 pos, Vector3 size, Material material)
     {
         var body = new StaticBody3D { Position = pos };
         body.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = size } });
         body.AddChild(new MeshInstance3D
         {
             Mesh = new BoxMesh { Size = size },
-            MaterialOverride = new StandardMaterial3D { AlbedoColor = color },
+            MaterialOverride = material,
         });
         _nav.AddChild(body);
     }
 
     void ExtractMarker(Vector3 at)
     {
-        var mat = new StandardMaterial3D
+        // Bengala verde: anillo en el piso y una columna de luz fina que se ve de lejos.
+        var ring = new StandardMaterial3D
         {
-            AlbedoColor = new Color(0.2f, 1f, 0.4f, 0.18f),
-            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+            AlbedoColor = new Color(0.3f, 1f, 0.45f),
             ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-            CullMode = BaseMaterial3D.CullModeEnum.Disabled,
+            EmissionEnabled = true, Emission = new Color(0.3f, 1f, 0.45f), EmissionEnergyMultiplier = 2f,
         };
         AddChild(new MeshInstance3D
         {
-            Mesh = new CylinderMesh { TopRadius = 4, BottomRadius = 4, Height = 6, Material = mat },
-            Position = at + new Vector3(0, 3, 0),
+            Mesh = new TorusMesh { InnerRadius = 3.85f, OuterRadius = 4f, Rings = 64 },
+            MaterialOverride = ring,
+            Position = at + new Vector3(0, 0.03f, 0),
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
         });
-        AddChild(new OmniLight3D { Position = at + new Vector3(0, 3, 0), LightColor = new Color(0.3f, 1, 0.5f), OmniRange = 9, LightEnergy = 1.5f });
+        var beam = new StandardMaterial3D
+        {
+            AlbedoColor = new Color(0.35f, 1f, 0.5f, 0.35f),
+            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+            BlendMode = BaseMaterial3D.BlendModeEnum.Add,
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+            CullMode = BaseMaterial3D.CullModeEnum.Disabled,
+            ProximityFadeEnabled = true, ProximityFadeDistance = 1f,
+            DistanceFadeMode = BaseMaterial3D.DistanceFadeModeEnum.PixelAlpha,
+            DistanceFadeMinDistance = 6f, DistanceFadeMaxDistance = 20f,
+        };
+        AddChild(new MeshInstance3D
+        {
+            Mesh = new CylinderMesh { TopRadius = 0.15f, BottomRadius = 0.5f, Height = 40, Material = beam },
+            Position = at + new Vector3(0, 20, 0),
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+        });
+        AddChild(new OmniLight3D { Position = at + new Vector3(0, 1.5f, 0), LightColor = new Color(0.3f, 1, 0.5f), OmniRange = 8, LightEnergy = 1.2f });
         AddChild(new Label3D
         {
             Text = "EXTRACCIÓN",
@@ -288,6 +313,12 @@ public partial class Main : Node
         var join = new Button { Text = "Unirse" };
         join.Pressed += () => Join(_ipEdit.Text);
         box.AddChild(join);
+        box.AddChild(new Label { Text = "Calidad gráfica (F2 en juego, F3 FPS):" });
+        var quality = new OptionButton();
+        foreach (Graphics.Quality q in System.Enum.GetValues<Graphics.Quality>()) quality.AddItem(Graphics.Name(q), (int)q);
+        quality.Selected = (int)Graphics.I.Current;
+        quality.ItemSelected += idx => Graphics.I.Apply((Graphics.Quality)(int)idx);
+        box.AddChild(quality);
         _status = new Label();
         box.AddChild(_status);
         var layer = new CanvasLayer { Layer = 2 };
